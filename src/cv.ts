@@ -17,7 +17,7 @@
 // gets a synchronously-ready `cv`.
 
 import { createRequire } from 'node:module';
-import type { CvApi, Mat } from 'opencv-bindings';
+import type { CvApi, Mat, RotatedRect } from 'opencv-bindings';
 
 const requireModule = createRequire(import.meta.url);
 const opencv: any = requireModule('opencv-bindings');
@@ -39,4 +39,4 @@ export function matFromBytes(rows: number, cols: number, data: Uint8Array): Mat 
   return cv.matFromArray(rows, cols, cv.CV_8UC1, data);
 }
 
-export type { Mat };
+export type { Mat, RotatedRect };
