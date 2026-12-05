@@ -7,6 +7,7 @@
 // must be carried in the README (Stage 8).
 
 import { decode } from 'jpeg-js';
+import { SudokuParseError } from './errors.js';
 
 export interface DecodedJpeg {
   width: number;
@@ -15,9 +16,12 @@ export interface DecodedJpeg {
   data: Uint8Array;
 }
 
-class JpegError extends Error {
+// JpegError IS a SudokuParseError (code IMAGE_DECODE_FAILED): the Stage 6 public
+// API contract says parseSudokuImage throws SudokuParseError, and preprocessImage
+// passes decoder failures straight through, so the translation happens here.
+class JpegError extends SudokuParseError {
   constructor(message: string) {
-    super('IMAGE_DECODE_FAILED: ' + message);
+    super('IMAGE_DECODE_FAILED', 'IMAGE_DECODE_FAILED: ' + message);
     this.name = 'JpegError';
   }
 }

@@ -7,13 +7,18 @@ import {
 } from '../src/templates.js';
 
 describe('templates (generated assets)', () => {
-  it('contains exactly digits 1-9 in both fonts (18 templates)', () => {
-    expect(digitTemplates).toHaveLength(18);
+  it('contains exactly digits 1-9 in all four fonts (36 templates)', () => {
+    expect(digitTemplates).toHaveLength(36);
     const fonts = new Set(digitTemplates.map((t) => t.font));
-    expect([...fonts]).toEqual(['liberation-serif', 'liberation-sans']);
+    expect([...fonts]).toEqual([
+      'liberation-serif',
+      'liberation-sans',
+      'noto-sans',
+      'liberation-mono',
+    ]);
     for (let d = 1; d <= 9; d++) {
       const got = digitTemplates.filter((t) => t.digit === d);
-      expect(got).toHaveLength(2);
+      expect(got).toHaveLength(4);
       expect(new Set(got.map((t) => t.font))).toEqual(fonts);
     }
   });
@@ -58,8 +63,8 @@ describe('templates (generated assets)', () => {
     }
   });
 
-  it('templatesFor returns both fonts for 1-9 and nothing else', () => {
-    for (let d = 1; d <= 9; d++) expect(templatesFor(d)).toHaveLength(2);
+  it('templatesFor returns every font for 1-9 and nothing else', () => {
+    for (let d = 1; d <= 9; d++) expect(templatesFor(d)).toHaveLength(4);
     for (const d of [0, 10, 99, -1, -9]) expect(templatesFor(d)).toHaveLength(0);
   });
 });
