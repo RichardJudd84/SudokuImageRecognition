@@ -245,17 +245,25 @@ changing code. See `DEFAULT_*_PARAMS` exported from `src/preprocess.ts`,
 ```
 npm run build      # tsc -> dist/
 npm run typecheck  # tsc --noEmit, includes tests
-npm test           # vitest (65 tests)
+npm test           # vitest (9 test files, 84 tests)
 ```
 
 The `test/*.test.ts` suite asserts the exact grids read off **all three** sample
-images, all four error codes, template integrity, the lattice fit and box
-geometry, the component filter rules (glyph kept, flush-printed glyph kept, thin
-printed `1`/`7` kept, bleed bars/rings/specks rejected), and the synthetic cell
-cases (line-only grids, each embedded template recognized as its own digit).
+images, the three error codes plus `unrecognized` counting, template integrity,
+the lattice fit and box geometry, the component filter rules (glyph kept,
+flush-printed glyph kept, thin printed `1`/`7` kept, bleed bars/rings/specks
+rejected), the synthetic cell cases (line-only grids, each embedded template
+recognized as its own digit), the EXIF orientation tag (tag parsing in both
+byte orders, all 8 transforms, their composition, and a rotated photo parsing to
+the printed grid), and **browser portability**: `test/portability.test.ts` walks
+the module graph reachable from `dist/parse.js` and fails if any module in it
+imports a Node built-in, imports anything other than a relative module or
+`jpeg-js`, or uses `require`, `__dirname`, `process`, or `Buffer`. Base64
+template data is decoded with `atob` for this reason — `Buffer` is undefined in
+a browser tab, while every jsdom test passes.
 
-Calibration/dev tools are plain `.mjs` scripts that run the built `dist/` code
-and are not part of `npm test`; they print ASCII renders and distributions:
+Calibration/dev tools are plain `.mjs` / `.cjs` scripts that run the built `dist/`
+code and are not part of `npm test`; they print ASCII renders and distributions:
 
 | tool | usage |
 |------|-------|
@@ -264,6 +272,16 @@ and are not part of `npm test`; they print ASCII renders and distributions:
 | `test/cells.dev.mjs` | `node test/cells.dev.mjs [image] [dilateSize lineWindow lineCoverageFrac refineWindow cellInset]` — lattice positions, box sizes, per-cell ink counts, density ASCII |
 | `test/recognize.dev.mjs` | `node test/recognize.dev.mjs [image] [lineSpanFrac minFillDensity minComponentArea normSize minScore minMargin sdfClip]` — per-cell digit/score/margin grid, correct/wrong/missed/spurious vs ground truth (ground truth for all three samples built in), timing |
 | `test/templates.dev.mjs` | `node test/templates.dev.mjs [height]` — regenerate embedded templates from `assets/fonts` (needs the `opentype.js` devDependency) |
+| `test/pipeline.dev.mjs` | the whole pure-JS pipeline against the OpenCV oracle **and** the ground truth, for all three samples |
+| `test/parity.dev.mjs` | primitive-by-primitive parity with the oracle: blur, dilate, gray, warp (gray/ink/dilated + rebinarized), 4-connectivity components, convex hull + `minAreaRect` + corners, `resizeArea`, `distanceTransformL2`, `nccNormed` over all 36 templates |
+| `test/oracle.dev.cjs` | extracts the OpenCV-era sources from git HEAD into `oracle/` and builds them to `oracle/dist` — the reference the parity harnesses run against |
+| `test/bleed.dev.mjs` | component-filter gap: accepted areas / densities / spans per sample, and the edge-touching components rejected by `lineSpanFrac` / `minFillDensity` |
+| `test/anchors.dev.mjs` | prints the numbers the test suite asserts (per-cell clue/empty ink, accepted areas, winning digit and runner-up) |
+| `test/exifdump.dev.cjs` | dumps the EXIF `Orientation` tag of each sample |
+| `test/exif.dev.cjs` | runs the pipeline on a rotated sensor plane: what a `Orientation 6` photo reads as before and after orientation |
+| `test/adaptmodel.dev.mjs`, `test/adaptprobe.dev.mjs` | recovered OpenCV's gaussian-weighted `adaptiveThreshold` taps, and probed the plain window mean used here |
+| `test/calib.dev.mjs`, `test/calib2.dev.mjs`, `test/region.dev.mjs`, `test/region2.dev.mjs`, `test/landscape.dev.mjs`, `test/diag.dev.mjs` | calibration spikes: parameter sweeps, cell-region probes, landscape scan, per-stage diagnostics |
+| `test/strip.dev.cjs`, `test/tail.dev.cjs`, `test/trim.dev.cjs` | byte-level inspection of the JPEG fixtures |
 
 ## License
 
@@ -278,7 +296,6 @@ Third-party notices:
   Red Hat, Inc. with Reserved Font Name Liberation) and **Noto Sans Regular**
   (SIL Open Font License 1.1, copyright (c) 2016-2026 Google LLC, Reserved Font
   Name Noto). The full OFL text is in [assets/fonts/LICENSE](assets/fonts/LICENSE).
-- **opencv-bindings** (ISC) provides the OpenCV 4.5.4 WASM runtime.
 
 ### jpeg-js license (BSD-3-Clause)
 

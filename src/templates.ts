@@ -65,6 +65,10 @@ export function templatesFor(digit: number): DigitTemplate[] {
 
 /** Decode `t.data` to row-major 0/255 bytes (width x TEMPLATE_HEIGHT). */
 export function templateToBytes(t: DigitTemplate): Uint8Array {
-  const buf = Buffer.from(t.data, 'base64');
-  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  // `Buffer` exists in Node and jsdom, not in a browser tab, so decode with
+  // `atob` (browsers, and Node 17+) to keep the package free of Node globals.
+  const bin = atob(t.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
 }
