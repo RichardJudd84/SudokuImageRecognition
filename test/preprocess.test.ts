@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preprocessImage } from '../src/preprocess.js';
-import { cv } from '../src/cv.js';
+import { countNonZero } from '../src/img.js';
 
 const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
 const W = 481;
@@ -13,18 +13,15 @@ describe('preprocessImage(sudokuTest.jpg)', () => {
   const bytes = readFileSync(JPEG_PATH);
   const pp = preprocessImage(bytes);
 
-  afterAll(() => {
-    pp.gray.delete();
-    pp.ink.delete();
-  });
-
-  it('keeps the source dimensions as single-channel Mats', () => {
+  it('keeps the source dimensions as single-channel planes', () => {
     expect(pp.width).toBe(W);
     expect(pp.height).toBe(H);
-    expect(pp.gray.rows).toBe(H);
-    expect(pp.gray.cols).toBe(W);
-    expect(pp.ink.rows).toBe(H);
-    expect(pp.ink.cols).toBe(W);
+    expect(pp.gray.width).toBe(W);
+    expect(pp.gray.height).toBe(H);
+    expect(pp.ink.width).toBe(W);
+    expect(pp.ink.height).toBe(H);
+    expect(pp.gray.data.length).toBe(N);
+    expect(pp.ink.data.length).toBe(N);
   });
 
   it('produces a strictly-binary ink mask', () => {
@@ -39,7 +36,7 @@ describe('preprocessImage(sudokuTest.jpg)', () => {
   });
 
   it('has a sane ink fraction (not empty, not saturated)', () => {
-    const inkCount = cv.countNonZero(pp.ink);
+    const inkCount = countNonZero(pp.ink);
     expect(inkCount).toBeGreaterThan(0);
     expect(inkCount).toBeLessThan(N);
     const frac = inkCount / N;

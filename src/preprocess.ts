@@ -1,20 +1,21 @@
 // Stage 1: decode + preprocess.
 //
 // bytes -> grayscale -> binary ink mask. Downstream stages (grid detection,
-// cell extraction) operate on the returned `ink` Mat. `gray` is returned for
-// dev/debug (and the imread oracle cross-check) and can be dropped later if it
-// turns out to be unused.
+// cell extraction) operate on the returned `ink` plane. `gray` is returned for
+// dev/debug (the parity harness cross-checks it against OpenCV) and can be
+// dropped later if it turns out to be unused.
 
-import { cv, matFromBytes, type Mat } from './cv.js';
 import { decodeJpeg } from './jpeg.js';
+import { applyOrientation, exifOrientation } from './exif.js';
+import { adaptiveThreshold, gaussianBlur, grayLuma, type Plane } from './img.js';
 
 export interface Preprocessed {
   width: number;
   height: number;
-  /** 8-bit grayscale (CV_8UC1). Owned by the caller; call .delete(). */
-  gray: Mat;
-  /** 8-bit binary ink mask (CV_8UC1), 255 = ink. Owned by the caller. */
-  ink: Mat;
+  /** 8-bit grayscale, 0..255. */
+  gray: Plane;
+  /** 8-bit binary ink mask, 255 = ink. */
+  ink: Plane;
 }
 
 export interface PreprocessParams {
@@ -26,62 +27,47 @@ export interface PreprocessParams {
   adaptC: number;
 }
 
+/**
+ * Calibrated against the three sample photos with this implementation (the plain
+ * window mean, not OpenCV's gaussian-weighted one): `block 23, C 13` reads all
+ * 92 printed clues of the three samples with zero spurious components in the
+ * empty cells. Measured headroom at this pair — the weakest real digit scores
+ * 0.608 (minScore 0.55 leaves 0.058), the tightest lead is 0.038 (minMargin
+ * 0.005 leaves 0.033), and no empty cell produces a component at all. Neighbour
+ * pairs `25 C 12` and `25 C 13` are also exact, with less headroom; blocks
+ * 27..37 lose one clue on sudokuTest.jpg, and 21 leaks 2 spurious components.
+ * Sweep harness: `test/region2.dev.mjs` and `test/region.dev.mjs`.
+ */
 export const DEFAULT_PREPROCESS_PARAMS: PreprocessParams = {
   blurKernel: 3,
-  adaptBlockSize: 51,
-  adaptC: 10,
+  adaptBlockSize: 23,
+  adaptC: 13,
 };
 
-/** ITU-R BT.601 luma from an RGB triple, clamped to [0, 255]. */
-function luma(r: number, g: number, b: number): number {
-  const y = 0.299 * r + 0.587 * g + 0.114 * b;
-  return Math.max(0, Math.min(255, Math.round(y)));
-}
-
 /**
- * Decode a JPEG and reduce it to a binary ink mask.
+ * ITU-R BT.601 luma, computed in floating point on the decoded RGB.
+ * `jpeg-js` returns `Uint8ClampedArray` RGBA, so bytes are already 0..255.
  *
- * Pipeline: decodeJpeg -> manual-luma grayscale -> GaussianBlur ->
- * adaptiveThreshold (Gaussian, BINARY_INV) so dark ink becomes 255.
+ * The float weights (0.299/0.587/0.114, rounded per pixel) matter, not just
+ * the channel mix. OpenCV's `BGR2GRAY` multiplies fixed-point tables that
+ * truncate, so it lands 1 below the rounded luma on 299 of the 307,840 pixels
+ * of sudokuTest.jpg - and adaptive thresholding turns a 1-unit mean shift
+ * into an ink flip. The pipeline's grayscale is this rounded luma, so
+ * everything downstream sees the same planes the calibrated parameters were
+ * tuned against. The implementation lives in `img.grayLuma`; this is the
+ * documented entry point.
  */
+
 export function preprocessImage(
   bytes: Uint8Array,
   params: PreprocessParams = DEFAULT_PREPROCESS_PARAMS,
 ): Preprocessed {
-  const { width, height, data } = decodeJpeg(bytes);
-
-  // RGB -> grayscale (manual luma; no cvtColor dependency).
-  const n = width * height;
-  const grayBytes = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const o = i * 3;
-    grayBytes[i] = luma(data[o]!, data[o + 1]!, data[o + 2]!);
-  }
-
-  const gray = matFromBytes(height, width, grayBytes);
-
-  // Blur, then adaptive-threshold into an ink mask.
-  const blurred = new cv.Mat(height, width, cv.CV_8UC1);
-  // The embind binding exposes only 4/5/6-arg overloads of GaussianBlur
-  // (src, dst, ksize, sigmaX[, sigmaY[, borderType]]); sigmaX = 0 lets
-  // OpenCV derive the sigma from the kernel size.
-  cv.GaussianBlur(gray, blurred, new cv.Size(params.blurKernel, params.blurKernel), 0);
-
-  const ink = new cv.Mat(height, width, cv.CV_8UC1);
-  // NOTE: this opencv-bindings build names the adaptive-method constants
-  // `ADAPTIVE_THRESH_GAUSSIAN_C` / `ADAPTIVE_THRESH_MEAN_C` (the classic
-  // `..._TYPE` names are absent); Gaussian = 1.
-  cv.adaptiveThreshold(
-    blurred,
-    ink,
-    255,
-    cv.ADAPTIVE_THRESH_GAUSSIAN_C,
-    cv.THRESH_BINARY_INV,
-    params.adaptBlockSize,
-    params.adaptC,
-  );
-
-  blurred.delete(); // temp; `gray` and `ink` are returned and caller-owned
-
-  return { width, height, gray, ink };
+  const dec = decodeJpeg(bytes);
+  // `jpeg-js` ignores EXIF, so a portrait phone photo arrives rotated 90 degrees
+  // and nothing downstream matches it. Fold the orientation into the luma plane
+  // before anything looks at it, and report the display dimensions.
+  const gray = applyOrientation(grayLuma(dec.data, dec.width, dec.height), exifOrientation(bytes));
+  const blur = params.blurKernel > 1 ? gaussianBlur(gray, params.blurKernel, 0) : gray;
+  const ink = adaptiveThreshold(blur, params.adaptBlockSize, params.adaptC);
+  return { width: gray.width, height: gray.height, gray, ink };
 }

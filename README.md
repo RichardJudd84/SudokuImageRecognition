@@ -1,16 +1,27 @@
 # sudoku-image-recognition
 
 Recognize a printed Sudoku puzzle from a photo and return it as structured
-data: a 9x9 grid of digits (0 = empty cell) plus the clue count. Synchronous,
-bytes-in / puzzle-out, and it throws `SudokuParseError` instead of guessing
-when it cannot read the image.
+data: a 9x9 grid of digits (0 = empty cell), the clue count, and the number of
+cells whose ink matched no template. Synchronous, bytes-in / puzzle-out, and it
+throws `SudokuParseError` instead of guessing when it cannot read the image.
+Pure JavaScript — no WASM, no font files, no network, no Web Worker — so it runs
+in the browser as one lazy chunk and in Node the same way.
 
 ```js
 import { parseSudokuFile } from 'sudoku-image-recognition';
 
 const puzzle = parseSudokuFile('puzzle.jpg');
-console.log(puzzle.grid);   // 9 rows x 9 columns, 0 = empty cell
-console.log(puzzle.clues);   // number of printed givens
+console.log(puzzle.grid);          // 9 rows x 9 columns, 0 = empty cell
+console.log(puzzle.clues);         // number of printed givens
+console.log(puzzle.unrecognized);  // cells with ink that no template matched
+```
+
+In a browser, import the Node-free entry point (no `node:fs`), and dynamic
+`import()` keeps the pipeline out of the initial bundle:
+
+```ts
+const { parseSudokuImage } = await import('sudoku-image-recognition/browser');
+const puzzle = parseSudokuImage(new Uint8Array(await file.arrayBuffer()));
 ```
 
 For the sample puzzle in this repo (`sudokuTest.jpg`, a newspaper photo):
@@ -63,39 +74,62 @@ with small, light digits — 19-21 px tall in 46-48 px boxes) parses to:
 npm install sudoku-image-recognition
 ```
 
-Node >= 20, ESM only (`"type": "module"`). OpenCV runs as a WASM module
-through `opencv-bindings`; it is loaded once, at first import of the package
-(~120 ms), which is why every API below is **synchronous** — no promises
-anywhere in the public surface. Measured in a fresh process: the 481x640
-newspaper sample parses in ~150 ms, the 1500x2000 book page in ~500 ms, the
-1448x2573 book page in ~975 ms (digit matching is 100-600 ms of that; grid
-warping of the large image dominates). Repeat parses of the same process stay at
-the same speed.
+Node >= 20, ESM only (`"type": "module"`), and the shipped runtime is
+dependency-free apart from `jpeg-js`: no WASM, no font files, no network. There
+are no promises anywhere in the public surface — every API is synchronous, so
+dynamic `import()` is all you need to keep the pipeline out of an app's initial
+bundle.
+
+Measured in a fresh Node process (one parse, desktop CPU; timings from
+`test/recognize.dev.mjs`):
+
+| sample | pixels | preprocess + grid + cells | digit matching | total |
+|--------|--------|---------------------------|----------------|-------|
+| `sudokuTest.jpg` | 481x640 | 256 ms | 42 ms | ~300 ms |
+| `sudokuTest2.jpeg` | 1500x2000 | 875 ms | 41 ms | ~920 ms |
+| `sudokuTest3.jpeg` | 1448x2573 | 1196 ms | 66 ms | ~1260 ms |
+
+Digit matching is 3-5 % of the total; the cost is the full-image work (decode,
+blur, threshold, warp, connected components), so it scales with the decoded
+pixels, not with the number of digits. Expect a few times these numbers on a
+phone, which is why the app that uses it shows a busy indicator and runs the
+parse behind a dynamic import.
 
 ## API
 
 ```ts
-function parseSudokuImage(bytes: Uint8Array): SudokuPuzzle;
-function parseSudokuFile(path: string): SudokuPuzzle;
+function parseSudokuImage(bytes: Uint8Array): SudokuPuzzle;  // browser-safe entry
+function parseSudokuFile(path: string): SudokuPuzzle;        // Node only (uses node:fs)
 function validateGrid(grid: number[][]): void;
 ```
 
-- `parseSudokuImage` — parse image bytes (JPEG). Accepts a `Buffer` too.
-- `parseSudokuFile` — read the file at `path` and parse it.
+- `parseSudokuImage` — parse JPEG bytes. Accepts a `Buffer` too. This is the
+  entry point for browsers (`sudoku-image-recognition/browser`); it applies the
+  image's EXIF `Orientation` before grid detection, so a photo stored in its
+  sensor orientation is read in its display orientation.
+- `parseSudokuFile` — read the file at `path` and parse it. Node only.
 - `validateGrid` — rows, columns and 3x3 blocks must not repeat a digit
   (0 = empty is ignored); a malformed 9x9 shape or a value outside 0..9 is
   rejected too. Called by `parseSudokuImage` on the recognized grid, and
   exported for hand-built grids.
 
+The stage functions are exported from the package root (`preprocessImage`,
+`detectGrid`, `extractCells`, `recognizeDigits`) for calibration work; each
+takes a plain `{ width, height, ... }` object and an optional params object, and
+`src/img.ts` exports the primitives (planes, blur, threshold, components, warp,
+distance transform, template score) so a stage can be re-implemented without
+touching the rest.
+
 ```ts
 interface SudokuPuzzle {
-  grid: number[][];  // 9 rows x 9 columns, 0 = empty cell
-  clues: number;     // number of non-zero givens
+  grid: number[][];        // 9 rows x 9 columns, 0 = empty cell
+  clues: number;           // number of non-zero givens
+  unrecognized: number;    // cells with ink that no template matched
 }
 ```
 
-The result is plain JS (no OpenCV objects), so it is cloneable, serializable
-and nothing needs cleaning up.
+The result is plain JS, so it is cloneable, serializable and nothing needs
+cleaning up.
 
 ### Errors
 
@@ -105,8 +139,16 @@ Every failure throws `SudokuParseError` (exported), with a stable `code`:
 |------|---------|
 | `IMAGE_DECODE_FAILED` | bytes are not a decodable JPEG |
 | `GRID_NOT_FOUND` | no 9x9 grid in the image (or no lattice of 10 line positions fits the ink) |
-| `CELL_UNRECOGNIZED` | a cell has a digit-sized shape that no template matches, or the best match is too weak/ambiguous; the message names the cell, e.g. `r2c7` |
 | `INVALID_GRID` | recognized givens repeat in a row, column or 3x3 block |
+
+The parser throws on *structural* failure — it cannot find a grid, or the givens
+it read contradict themselves. A weak digit match does **not** throw: the cell
+is reported as empty (0) and counted in `puzzle.unrecognized`, so the caller
+decides how much of a half-read scan it wants to accept. The score and margin
+floors are documented in `RecognizeParams` as the values that separate the three
+calibration samples; a match below them keeps its `score`, `margin` and
+`runnerUp` in `recognitions`, so confidence is inspectable per cell rather than
+buried in an exception.
 
 ```js
 import { parseSudokuFile, SudokuParseError } from 'sudoku-image-recognition';
@@ -120,46 +162,50 @@ try {
 }
 ```
 
-`CELL_UNRECOGNIZED` is deliberate: the parser refuses to output a grid it is
-not confident about, rather than silently guessing a digit.
-
 ## How it works
 
-1. **Decode + ink mask** — JPEG decode (`jpeg-js`) -> manual BT.601 luma
-   grayscale -> Gaussian blur -> adaptive Gaussian threshold
-   (`THRESH_BINARY_INV`), so dark ink becomes 255.
-2. **Grid detection** — dilate the ink, take external contours, filter
-   minAreaRect candidates by aspect and area fraction, keep the largest as the
-   grid's outer border, and `warpPerspective` it to a canonical 441x441 square
-   (49 px per cell).
+1. **Decode + ink mask** — JPEG decode (`jpeg-js`) -> EXIF orientation applied
+   to the planes -> manual BT.601 luma grayscale -> Gaussian blur (binomial
+   kernel, reflect border) -> integral-image window mean threshold
+   (`ink = src > mean - C`), so dark ink becomes 255.
+2. **Grid detection** — dilate the ink (constant border), take 4-connected
+   components, keep the largest (the 10 grid lines are one component), compute
+   its convex hull (Andrew monotone chain) and the hull's `minAreaRect`
+   (rotating calipers), filter candidates by aspect and area fraction, and warp
+   the outer square to a canonical 441x441 square (49 px per cell) with the
+   OpenCV fixed-point `warpPerspective` inverse-affine mapping.
 3. **Cell extraction** — fit a lattice of 10 horizontal and 10 vertical line
    positions (spacing `s/13..s/8`, offset `0..spacing`, every position needing
    enough dilated ink coverage, then a ±6 px refinement on the coverage peak),
    and clip each of the 81 cell boxes geometrically between adjacent positions,
    inset 1 px. Cell ink is the box content, never `ink AND NOT(lines)` (the
    dilated line mask is a superset of all ink).
-4. **Digit selection** — in each box, connected components are filtered
+4. **Digit selection** — in each box, 4-connected components are filtered
    geometrically: components below the 60 px area floor, components spanning at
    least 85 % of a box dimension (grid-line bars and full-box bleed rings), and
    components that touch a box edge while filling less than 28 % of their
    bounding box (sparse bleed rings) are rejected. The largest survivor is the
-   digit; no survivor means the cell is empty. Measured on the three samples,
-   printed glyphs carry 77-449 ink px and span 0.42-0.81 of a box dimension
-   (the thinnest is a `1` at 8x21 px, 77 px), while every surviving grid-line
-   fragment tops out at 58 px, so the floor sits in the gap. Ink count is *not*
-   used to classify a cell: line bleed inside an empty box overlaps the ink
-   mass of the lightest printed digit.
+   digit; no survivor means the cell is empty. Measured on the three samples
+   (`test/bleed.dev.mjs`): accepted glyphs carry 71-410 ink px and span 0.42-0.81
+   of a box dimension (the thinnest is a `1` at 8x19 px, 71 px); the area floor
+   is a **noise gate** for sub-floor specks (1-26 px), while the grid-line bleed
+   inside empty boxes reaches 359 px and is killed by the span and density rules
+   (accepted glyphs fill 34-64 % of their bbox, edge-attached bleed that survives
+   the span rule fills 6-31 %). Ink count is *not* used to classify a cell: line
+   bleed inside an empty box overlaps the ink mass of the lightest printed digit.
 5. **Digit matching** — the digit crop is downscaled (area-averaged) to a 40x40
    square frame and turned into a **signed distance field**: inside ink the
    distance to the nearest background, inside background the negative distance
    to the nearest ink, clipped to ±6 and mapped to 0..255. Every template is
-   turned into the same field, so `matchTemplate` with `TM_CCOEFF_NORMED`
-   compares shape *boundaries* rather than ink coverage: aspect ratio is
-   discarded on both sides (a narrow `1` stays comparable with a wide serif
-   template) and stroke weight does not have to match (a thin typewriter stroke
-   scores with its thick serif twin). Binary mask matching ranks a fat `6`
-   above the `5` it is supposed to be. The winner must clear `minScore` and lead
-   the runner-up digit by `minMargin`.
+   turned into the same field, and the score is zero-mean normalized
+   cross-correlation over the aligned 40x40 frames (`nccNormed`, the
+   `TM_CCOEFF_NORMED` value at the single alignment position), so matching compares
+   shape *boundaries* rather than ink coverage: aspect ratio is discarded on both
+   sides (a narrow `1` stays comparable with a wide serif template) and stroke
+   weight does not have to match (a thin typewriter stroke scores with its
+   thick serif twin). Binary mask matching ranks a fat `6` above the `5` it is
+   supposed to be. The winner is the best score over all 36 templates, and its
+   lead over the runner-up is the margin.
 6. **Validation** — the recognized givens are checked for duplicates in every
    row, column and 3x3 block.
 
@@ -177,14 +223,19 @@ changing code. See `DEFAULT_*_PARAMS` exported from `src/preprocess.ts`,
 
 ## Scope and limits
 
-- **JPEG only.** PNG / BMP are not decoded (`opencv-bindings` ships no
-  `imdecode`).
+- **JPEG only.** PNG / BMP are not decoded — `jpeg-js` decodes JPEG.
 - **Printed digits only**, photographed straight on: the three samples are a
-  low-contrast newspaper photo and two book pages, and the thresholds are
-  calibrated for those. Handwriting is not supported (out of scope by design),
-  and very skewed shots, small prints outside the 34-55 px cell range, and
-  multi-puzzle pages are not supported.
-- One Sudoku grid per image; the largest plausible square contour wins.
+  low-contrast newspaper photo and two book pages, and the shipped preprocess
+  params (`blurKernel` 3, `adaptBlockSize` 23, `adaptC` 13) are calibrated for
+  those. Handwriting is not supported (out of scope by design), and very skewed
+  shots, small prints outside the 34-55 px cell range, and multi-puzzle pages
+  are not supported.
+- **EXIF orientation** is read from `APP1` and applied to the planes; a JPEG
+  with no orientation tag is treated as upright. A photo rotated by more than a
+  few degrees off-axis is not deskewed: the grid is detected by a rotated rect,
+  so a *rotated* square is accepted, and the glyphs come out rotated — which
+  reads as a plausible grid with wrong digits, not as an error.
+- One Sudoku grid per image; the largest ink component's rotated rectangle wins.
 - No solver, no solution checking, no single-solution verification.
 - Requires the printed grid lines: a puzzle drawn without visible lines
   (`GRID_NOT_FOUND`) cannot be segmented.

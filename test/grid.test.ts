@@ -1,9 +1,9 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { detectGrid, DEFAULT_GRID_PARAMS } from '../src/grid.js';
 import { preprocessImage } from '../src/preprocess.js';
-import { cv, matFromBytes } from '../src/cv.js';
+import { countNonZero, planeFromBytes } from '../src/img.js';
 import { SudokuParseError } from '../src/errors.js';
 
 const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
@@ -14,26 +14,18 @@ describe('detectGrid(sudokuTest.jpg)', () => {
   const pre = preprocessImage(bytes);
   const out = detectGrid(pre);
 
-  afterAll(() => {
-    out.square.delete();
-    out.squareInk.delete();
-    out.linesWarped.delete();
-    pre.gray.delete();
-    pre.ink.delete();
-  });
-
   it('warps to the canonical 441x441 square', () => {
-    expect(out.square.rows).toBe(OUT);
-    expect(out.square.cols).toBe(OUT);
-    expect(out.squareInk.rows).toBe(OUT);
-    expect(out.squareInk.cols).toBe(OUT);
-    expect(out.linesWarped.rows).toBe(OUT);
-    expect(out.linesWarped.cols).toBe(OUT);
+    expect(out.outputSize).toBe(OUT);
+    for (const p of [out.square, out.squareInk, out.linesWarped]) {
+      expect(p.width).toBe(OUT);
+      expect(p.height).toBe(OUT);
+      expect(p.data.length).toBe(OUT * OUT);
+    }
   });
 
   it('keeps the warped masks strictly binary (0/255)', () => {
-    for (const m of [out.squareInk, out.linesWarped]) {
-      const d = m.data;
+    for (const p of [out.squareInk, out.linesWarped]) {
+      const d = p.data;
       expect(d.length).toBe(OUT * OUT);
       let nonBinary = 0;
       for (let i = 0; i < d.length; i++) {
@@ -45,8 +37,8 @@ describe('detectGrid(sudokuTest.jpg)', () => {
   });
 
   it('has ink and lines inside the warped square', () => {
-    expect(cv.countNonZero(out.squareInk)).toBeGreaterThan(0);
-    expect(cv.countNonZero(out.linesWarped)).toBeGreaterThan(0);
+    expect(countNonZero(out.squareInk)).toBeGreaterThan(0);
+    expect(countNonZero(out.linesWarped)).toBeGreaterThan(0);
   });
 
   it('reports a near-square outer border in source coordinates', () => {
@@ -71,26 +63,23 @@ describe('detectGrid(sudokuTest.jpg)', () => {
 });
 
 describe('detectGrid negative cases', () => {
-  it('throws GRID_NOT_FOUND for a blank image (no contours at all)', () => {
+  it('throws GRID_NOT_FOUND for a blank image (no components at all)', () => {
     const W = 200;
     const H = 200;
-    const gray = matFromBytes(H, W, new Uint8Array(W * H)); // all 0
-    const ink = matFromBytes(H, W, new Uint8Array(W * H)); // all 0
+    const gray = planeFromBytes(W, H, new Uint8Array(W * H)); // all 0
+    const ink = planeFromBytes(W, H, new Uint8Array(W * H)); // all 0
     let err: unknown;
     try {
       detectGrid({ width: W, height: H, gray, ink });
     } catch (e) {
       err = e;
-    } finally {
-      gray.delete();
-      ink.delete();
     }
     expect(err).toBeInstanceOf(SudokuParseError);
     expect((err as SudokuParseError).code).toBe('GRID_NOT_FOUND');
   });
 
-  it('throws GRID_NOT_FOUND when no contour passes the filters', () => {
-    // Small ink blobs only: dilate + contour + minAreaRect all run, but
+  it('throws GRID_NOT_FOUND when no candidate passes the filters', () => {
+    // Small ink blobs only: dilate + components + minAreaRect all run, but
     // nothing reaches areaFracMin, so no candidate survives.
     const W = 400;
     const H = 300;
@@ -103,16 +92,13 @@ describe('detectGrid negative cases', () => {
         }
       }
     }
-    const gray = matFromBytes(H, W, buf);
-    const ink = matFromBytes(H, W, new Uint8Array(buf));
+    const gray = planeFromBytes(W, H, buf);
+    const ink = planeFromBytes(W, H, new Uint8Array(buf));
     let err: unknown;
     try {
       detectGrid({ width: W, height: H, gray, ink });
     } catch (e) {
       err = e;
-    } finally {
-      gray.delete();
-      ink.delete();
     }
     expect(err).toBeInstanceOf(SudokuParseError);
     expect((err as SudokuParseError).code).toBe('GRID_NOT_FOUND');

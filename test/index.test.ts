@@ -68,12 +68,13 @@ describe('parseSudokuFile(sudokuTest.jpg)', () => {
   it('reads the 30 printed clues and 51 empty cells exactly', () => {
     expect(puzzle.grid).toEqual(GT);
     expect(puzzle.clues).toBe(30);
+    expect(puzzle.unrecognized).toBe(0);
     expect(puzzle.grid.flat().filter((d) => d === 0)).toHaveLength(51);
   });
 
   it('is repeatable: a second parse of the same bytes gives the same puzzle', () => {
-    // Guards the Mat lifecycle: the pipeline must not destroy Mats it will
-    // need again (cv is shared across calls in the process).
+    // Stages borrow their inputs read-only, so a re-parse rebuilds the same
+    // planes and the same grid - nothing in the pipeline mutates its arguments.
     expect(parseSudokuImage(readFileSync(JPEG_PATH))).toEqual(puzzle);
     expect(parseSudokuFile(JPEG_PATH)).toEqual(puzzle);
   });
@@ -88,6 +89,7 @@ describe('parseSudokuFile(sudokuTest2.jpeg)', () => {
     // line, and r3c2, a `5` that binary ink metrics classify as `6`.
     expect(puzzle.grid).toEqual(GT2);
     expect(puzzle.clues).toBe(26);
+    expect(puzzle.unrecognized).toBe(0);
     expect(puzzle.grid.flat().filter((d) => d === 0)).toHaveLength(55);
   });
 
@@ -106,6 +108,7 @@ describe('parseSudokuFile(sudokuTest3.jpeg)', () => {
     // every grid-line bleed in the 45 empty boxes is rejected.
     expect(puzzle.grid).toEqual(GT3);
     expect(puzzle.clues).toBe(36);
+    expect(puzzle.unrecognized).toBe(0);
     expect(puzzle.grid.flat().filter((d) => d === 0)).toHaveLength(45);
   });
 

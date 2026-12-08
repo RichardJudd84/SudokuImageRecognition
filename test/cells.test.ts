@@ -1,10 +1,10 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preprocessImage } from '../src/preprocess.js';
 import { detectGrid, DEFAULT_GRID_PARAMS, type GridResult } from '../src/grid.js';
 import { extractCells, DEFAULT_CELL_PARAMS } from '../src/cells.js';
-import { matFromBytes } from '../src/cv.js';
+import { planeFromBytes } from '../src/img.js';
 import { SudokuParseError } from '../src/errors.js';
 
 const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
@@ -28,14 +28,6 @@ describe('extractCells(sudokuTest.jpg)', () => {
   const pre = preprocessImage(bytes);
   const grid = detectGrid(pre);
   const res = extractCells(grid);
-
-  afterAll(() => {
-    grid.square.delete();
-    grid.squareInk.delete();
-    grid.linesWarped.delete();
-    pre.gray.delete();
-    pre.ink.delete();
-  });
 
   it('finds exactly 10 horizontal and 10 vertical lattice line positions', () => {
     expect(res.rowLines).toHaveLength(10);
@@ -85,21 +77,22 @@ describe('extractCells(sudokuTest.jpg)', () => {
   });
 
   it('keeps line bleed in every box (ink-count cannot classify a cell)', () => {
-    // Calibrated anchor (Stage 9): boxes are inset 1 px from a ~2 px wide line,
-    // so no box is ink-free. On sudokuTest.jpg the 51 empty cells measure
-    // 145-420 px of bleed and the 30 clue cells 473-747 px; on sudokuTest2.jpeg
-    // the lightest clue cell measures 271 px - inside the empty-cell range of
-    // sample 1, so no single threshold separates the classes. Stage 5 separates
+    // Calibrated anchor (Stage 9, re-measured at the shipped threshold by
+    // test/anchors.dev.mjs): boxes are inset 1 px from a ~2 px wide line, so no
+    // box is ink-free. On sudokuTest.jpg the 51 empty cells measure 126-409 px
+    // of bleed and the 30 clue cells 428-654 px; on sudokuTest2.jpeg the
+    // lightest clue cell measures 285 px - inside the empty-cell range of
+    // sample 1, so no single threshold separates the classes. Stage 4 separates
     // them geometrically, by component shape.
     const clueInk = res.cells.filter((c) => CLUES[c.row]![c.col]! > 0).map((c) => c.inkCount);
     const emptyInk = res.cells.filter((c) => CLUES[c.row]![c.col]! === 0).map((c) => c.inkCount);
     expect(clueInk).toHaveLength(30);
-    expect(Math.min(...clueInk)).toBeGreaterThanOrEqual(473);
-    expect(Math.max(...clueInk)).toBeLessThanOrEqual(747);
+    expect(Math.min(...clueInk)).toBeGreaterThanOrEqual(428);
+    expect(Math.max(...clueInk)).toBeLessThanOrEqual(654);
     expect(emptyInk).toHaveLength(51);
     for (const v of emptyInk) {
-      expect(v).toBeGreaterThanOrEqual(145);
-      expect(v).toBeLessThanOrEqual(420);
+      expect(v).toBeGreaterThanOrEqual(126);
+      expect(v).toBeLessThanOrEqual(409);
     }
   });
 });
@@ -120,22 +113,17 @@ describe('extractCells(synthetic 441x441 grid)', () => {
 
   function syntheticGrid(mask: Uint8Array): GridResult {
     return {
-      square: matFromBytes(S, S, new Uint8Array(S * S)),
-      squareInk: matFromBytes(S, S, mask),
-      linesWarped: matFromBytes(S, S, new Uint8Array(S * S)),
+      square: planeFromBytes(S, S, new Uint8Array(S * S)),
+      squareInk: planeFromBytes(S, S, mask),
+      linesWarped: planeFromBytes(S, S, new Uint8Array(S * S)),
       corners: {
         tl: { x: 0, y: 0 },
         tr: { x: S - 1, y: 0 },
         br: { x: S - 1, y: S - 1 },
         bl: { x: 0, y: S - 1 },
       },
+      outputSize: S,
     };
-  }
-
-  function deleteGrid(grid: GridResult): void {
-    grid.square.delete();
-    grid.squareInk.delete();
-    grid.linesWarped.delete();
   }
 
   it('counts ink for stamped content, bleed for empty cells', () => {
@@ -146,39 +134,36 @@ describe('extractCells(synthetic 441x441 grid)', () => {
     // Cell (4,6): 10x10 block = 100 px, plus line bleed.
     stampRect(mask, 6 * 49 + 10, 4 * 49 + 10, 10, 10);
     const grid = syntheticGrid(mask);
-    try {
-      const res = extractCells(grid);
-      expect(res.rowLines).toHaveLength(10);
-      expect(res.colLines).toHaveLength(10);
-      for (let i = 0; i < 10; i++) {
-        // The lattice is uniform, so fitted positions track the true lines to
-        // within the refine window: line/line intersections add coverage rows
-        // beside a line, skewing the refined peak by a few px at the edges.
-        expect(Math.abs(res.rowLines[i]! - linePos[i]!)).toBeLessThanOrEqual(
-          DEFAULT_CELL_PARAMS.refineWindow,
-        );
-        expect(Math.abs(res.colLines[i]! - linePos[i]!)).toBeLessThanOrEqual(
-          DEFAULT_CELL_PARAMS.refineWindow,
-        );
-      }
+    const res = extractCells(grid);
 
-      expect(res.cells[0]!.inkCount).toBeGreaterThanOrEqual(576);
-      expect(res.cells[4 * 9 + 6]!.inkCount).toBeGreaterThanOrEqual(100);
-      expect(res.cells[4 * 9 + 6]!.inkCount).toBeLessThan(450);
+    expect(res.rowLines).toHaveLength(10);
+    expect(res.colLines).toHaveLength(10);
+    for (let i = 0; i < 10; i++) {
+      // The lattice is uniform, so fitted positions track the true lines to
+      // within the refine window: line/line intersections add coverage rows
+      // beside a line, skewing the refined peak by a few px at the edges.
+      expect(Math.abs(res.rowLines[i]! - linePos[i]!)).toBeLessThanOrEqual(
+        DEFAULT_CELL_PARAMS.refineWindow,
+      );
+      expect(Math.abs(res.colLines[i]! - linePos[i]!)).toBeLessThanOrEqual(
+        DEFAULT_CELL_PARAMS.refineWindow,
+      );
+    }
 
-      // Cells without content hold line bleed only. The lattice fit refines
-      // positions within +/-refineWindow, so a box can keep a full line inside
-      // it (measured 94 px per box here); synthetic lines are 1 px wide, so
-      // that bleed stays far below any real glyph (measured 271-747 px on the
-      // two samples).
-      for (const c of res.cells) {
-        if (c.index !== 0 && c.index !== 4 * 9 + 6) {
-          expect(c.inkCount).toBeGreaterThanOrEqual(0);
-          expect(c.inkCount).toBeLessThan(450);
-        }
+    expect(res.cells[0]!.inkCount).toBeGreaterThanOrEqual(576);
+    expect(res.cells[4 * 9 + 6]!.inkCount).toBeGreaterThanOrEqual(100);
+    expect(res.cells[4 * 9 + 6]!.inkCount).toBeLessThan(450);
+
+    // Cells without content hold line bleed only. The lattice fit refines
+    // positions within +/-refineWindow, so a box can keep a full line inside
+    // it (measured 94 px per box here); synthetic lines are 1 px wide, so
+    // that bleed stays far below any real glyph (measured 285-654 px on the
+    // samples).
+    for (const c of res.cells) {
+      if (c.index !== 0 && c.index !== 4 * 9 + 6) {
+        expect(c.inkCount).toBeGreaterThanOrEqual(0);
+        expect(c.inkCount).toBeLessThan(450);
       }
-    } finally {
-      deleteGrid(grid);
     }
   });
 
@@ -192,28 +177,22 @@ describe('extractCells(synthetic 441x441 grid)', () => {
       mask[y * S + 0] = 255;
       mask[y * S + (S - 1)] = 255;
     }
-    const grid = syntheticGrid(mask);
     let err: unknown;
     try {
-      extractCells(grid);
+      extractCells(syntheticGrid(mask));
     } catch (e) {
       err = e;
-    } finally {
-      deleteGrid(grid);
     }
     expect(err).toBeInstanceOf(SudokuParseError);
     expect((err as SudokuParseError).code).toBe('GRID_NOT_FOUND');
   });
 
   it('throws GRID_NOT_FOUND for a blank mask (0 bands)', () => {
-    const grid = syntheticGrid(new Uint8Array(S * S));
     let err: unknown;
     try {
-      extractCells(grid);
+      extractCells(syntheticGrid(new Uint8Array(S * S)));
     } catch (e) {
       err = e;
-    } finally {
-      deleteGrid(grid);
     }
     expect(err).toBeInstanceOf(SudokuParseError);
     expect((err as SudokuParseError).code).toBe('GRID_NOT_FOUND');

@@ -1,4 +1,12 @@
 node_modules/
 dist/
-*.log
+oracle/
+
+# dev harness output: the *.dev.* scripts are run with cmd redirection
+/*.txt
+
+# the package's own historical calibration log (the project plan lives in the
+# app repo root)
 PLAN.md
+
+*.log

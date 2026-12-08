@@ -27,7 +27,7 @@
 // downsampling is not used for the crop: it thins the 1-2 px dilated strokes
 // (measured: the r7c8 flush glyph goes from 51 ink px in the box to 0 in the
 // normalized frame), while INTER_AREA and INTER_NEAREST both keep them. Every
-// template is turned into the same field, so `matchTemplate`
+// template is turned into the same field, so the correlation
 // (TM_CCOEFF_NORMED) reduces to a single-value correlation of two
 // shape-normalized fields: aspect ratio is discarded on both sides, which is
 // what makes a narrow `1` glyph comparable with the (serif-widened) templates,
@@ -44,12 +44,23 @@
 // crop frame fails: a `1` glyph with a small base serif is then stretched to a
 // serif template's wide frame and matches `4` instead (score 0.23 vs 0.7+).
 // The winner must beat `minScore` and lead the runner-up digit by `minMargin`,
-// else SudokuParseError(CELL_UNRECOGNIZED). Cells with no survivor are empty
-// (0). Every cv call shape here is runtime-verified against this
-// opencv-bindings build (PLAN.md Stage 5, Stage 9).
+// else the cell reads as empty (0) with its scores recorded: a smudge, dirt, a
+// pen mark or torn line fragment survives the geometric filter and cannot be
+// matched, and one such cell must not abort the whole scan. Cells with no
+// survivor are empty (0) as well. Every primitive here was verified against the
+// OpenCV build it was calibrated on (test/parity.dev.mjs): INTER_AREA
+// downsampling, the precise Euclidean distance transform, and the normalized
+// cross-correlation.
 
-import { cv, matFromBytes, type Mat } from './cv.js';
-import { SudokuParseError } from './errors.js';
+import {
+  connectedComponents,
+  distanceTransformL2,
+  nccNormed,
+  plane,
+  planeFromBytes,
+  resizeArea,
+  type Plane,
+} from './img.js';
 import type { GridResult } from './grid.js';
 import type { CellsResult, Cell } from './cells.js';
 import { digitTemplates, templateToBytes, TEMPLATE_HEIGHT, type DigitTemplate } from './templates.js';
@@ -65,22 +76,25 @@ export interface RecognizeParams {
   lineSpanFrac: number;
   /**
    * An edge-touching component that fills less than this fraction of its tight
-   * bbox is grid-line bleed, not a glyph. Bleed attached to a box edge is a
-   * sparse ring/segment: measured fill densities on the three samples, every
-   * bleed ring touching a box edge is 6-22 %, every printed glyph is 35-65 %
-   * (the glyph printed flush against a grid line, sudokuTest2.jpeg r7c8, is
-   * 56 %). This rule is the "a digit does not touch the edge" rule kept for
-   * the flush-printed case: the edge-attached component is rejected unless it
-   * fills like a glyph. A straight bar is caught by `lineSpanFrac`, so the
-   * midpoint (0.28) leaves headroom on both sides.
+   * bbox is grid-line bleed, not a glyph. Measured at the shipped threshold
+   * (test/bleed.dev.mjs): every accepted printed glyph fills 34-64 % of its
+   * bbox (the glyph printed flush against a grid line, sudokuTest2.jpeg r7c8,
+   * fills 58 %), and the edge-attached bleed that `lineSpanFrac` does not catch
+   * fills 6-31 % (4 such components on the three samples). This rule is the "a
+   * digit does not touch the edge" rule kept for the flush-printed case: the
+   * edge-attached component is rejected unless it fills like a glyph. Most line
+   * bleed is a spanning bar, so `lineSpanFrac` removes it first; 0.28 sits
+   * 6 points below the weakest glyph.
    */
   minFillDensity: number;
   /**
-   * Components with less ink than this are noise. Measured: grid-line specks
-   * and short bars are 15-26 px of ink; the smallest printed glyph is the `1`
-   * at sudokuTest3.jpeg r7c5 with 77 px (the thin `1`/`7` glyphs of that book
-   * page measure 77-103 px, so 120 - the value the newspaper sample allowed -
-   * deleted all of them). 60 sits in the gap.
+   * Components with less ink than this are noise. Measured at the shipped
+   * threshold (test/bleed.dev.mjs): the smallest printed glyph is the `1` at
+   * sudokuTest3.jpeg r7c5 with 71 ink px (the thin `1`/`7` glyphs of that book
+   * page measure 71-97 px, so 120 - the value the newspaper sample allowed -
+   * deleted all of them), and sub-floor specks and short bars run 1..26 px.
+   * The floor is a noise gate only: grid-line bleed reaches 359 ink px and is
+   * removed by `lineSpanFrac` / `minFillDensity`, not by area.
    */
   minComponentArea: number;
   /** Crop and templates are both normalized to a `normSize` x `normSize` frame. */
@@ -92,17 +106,28 @@ export interface RecognizeParams {
    */
   sdfClip: number;
   /**
-   * Winning score floor, below which the cell is unrecognized. Measured worst
-   * real digit on the three samples: 0.687 (newspaper) / 0.606 (book page) / 0.652 (sudokuTest3.jpeg);
-   * grid-line bleed that survives the filter never reaches 0.55.
+   * Winning score floor, below which the cell reads as empty. Measured worst
+   * real digit on the three samples at the shipped threshold (block 23, C 13):
+   * 0.636 (newspaper) / 0.624 (book page) / 0.608 (sudokuTest3.jpeg). No empty
+   * cell produces a component at that threshold, so 0.55 sits 0.058 below the
+   * weakest glyph with nothing above it to reject.
    */
   minScore: number;
   /**
    * Winning score must exceed the best competing digit by this much. Tightest
-   * measured lead is 0.014 (the r3c2 `5` of sudokuTest2.jpeg, whose runner-up
-   * is `6`).
+   * measured lead at the shipped threshold: 0.043 / 0.063 / 0.038 per sample
+   * (the r3c2 `5` of sudokuTest2.jpeg, which ink metrics rank as `6`, leads
+   * its runner-up `6` by 0.063).
    */
   minMargin: number;
+  /**
+   * Cell box components are found with 4-connectivity, matching
+   * `connectedComponentsWithStats(RETR 4)` of the OpenCV build. 8-connectivity is
+   * an option for calibration: thin glyph strokes that break into 4-connected
+   * fragments on a sparse ink mask stay whole when diagonals count, at the cost
+   * of linking grid-line bleed together.
+   */
+  connectivity: 4 | 8;
 }
 
 export const DEFAULT_RECOGNIZE_PARAMS: RecognizeParams = {
@@ -113,9 +138,10 @@ export const DEFAULT_RECOGNIZE_PARAMS: RecognizeParams = {
   sdfClip: 6,
   minScore: 0.55,
   minMargin: 0.005,
+  connectivity: 4,
 };
 
-/** One connected component of a box (`connectedComponentsWithStats` row, label >= 1). */
+/** One connected component of a box (label >= 1, tight bbox). */
 export interface Component {
   label: number;
   left: number;
@@ -135,9 +161,9 @@ export interface CellRecognition {
   index: number;
   row: number;
   col: number;
-  /** 0 = empty cell (no surviving component). */
+  /** 0 = empty cell: no surviving component, or one no template matched. */
   digit: number;
-  /** Best field-correlation score of the winning digit (0 for empty). */
+  /** Best field-correlation score of the winning digit (0 for a cell with no component). */
   score: number;
   /** Winning score minus the best score of any other digit. */
   margin: number;
@@ -168,34 +194,33 @@ function boxBytes(ink: Uint8Array, s: number, cell: Cell): { bytes: Uint8Array; 
   return { bytes, w, h };
 }
 
-/** Components of a box with the geometric flags precomputed. Borrows `mask` read-only. */
-function components(mask: Mat, w: number, h: number, params: RecognizeParams): { comps: Component[]; labels: Mat } {
-  const labels = new cv.Mat();
-  const stats = new cv.Mat();
-  const centroids = new cv.Mat();
-  const n = cv.connectedComponentsWithStats(mask, labels, stats, centroids, 4);
-  const si = new Int32Array(stats.data.buffer, stats.data.byteOffset, stats.data.byteLength / 4);
+/**
+ * 4-connected components of a box with the geometric flags precomputed
+ * (`params.connectivity` switches to 8). `connectedComponentsWithStats(RETR 4)`
+ * is what the old build used, and the pure-JS scan matches its component counts
+ * on every box (parity harness).
+ */
+function components(
+  mask: Plane,
+  w: number,
+  h: number,
+  params: RecognizeParams,
+): { comps: Component[]; labels: Int32Array } {
+  const { labels, components: raw } = connectedComponents(mask, params.connectivity);
   const comps: Component[] = [];
-  for (let l = 1; l < n; l++) {
-    const left = si[l * 5]!;
-    const top = si[l * 5 + 1]!;
-    const width = si[l * 5 + 2]!;
-    const height = si[l * 5 + 3]!;
-    const area = si[l * 5 + 4]!;
+  for (const c of raw) {
     comps.push({
-      label: l,
-      left,
-      top,
-      width,
-      height,
-      area,
-      border: left === 0 || top === 0 || left + width - 1 === w - 1 || top + height - 1 === h - 1,
-      spans: width >= params.lineSpanFrac * w || height >= params.lineSpanFrac * h,
-      density: area / (width * height),
+      label: c.label,
+      left: c.x,
+      top: c.y,
+      width: c.w,
+      height: c.h,
+      area: c.area,
+      border: c.x === 0 || c.y === 0 || c.x + c.w - 1 === w - 1 || c.y + c.h - 1 === h - 1,
+      spans: c.w >= params.lineSpanFrac * w || c.h >= params.lineSpanFrac * h,
+      density: c.area / (c.w * c.h),
     });
   }
-  stats.delete();
-  centroids.delete();
   return { comps, labels };
 }
 
@@ -218,13 +243,12 @@ export function pickDigit(comps: Component[], params: RecognizeParams): Componen
   return best;
 }
 
-/** Tight 0/255 crop of one component, from its label mask. */
-function componentCrop(labels: Mat, comp: Component, w: number): Uint8Array {
-  const li = new Int32Array(labels.data.buffer, labels.data.byteOffset, labels.data.byteLength / 4);
+/** Tight 0/255 crop of one component, from its label array. */
+function componentCrop(labels: Int32Array, comp: Component, w: number): Uint8Array {
   const crop = new Uint8Array(comp.width * comp.height);
   for (let y = 0; y < comp.height; y++) {
     for (let x = 0; x < comp.width; x++) {
-      crop[y * comp.width + x] = li[(comp.top + y) * w + (comp.left + x)] === comp.label ? 255 : 0;
+      crop[y * comp.width + x] = labels[(comp.top + y) * w + (comp.left + x)] === comp.label ? 255 : 0;
     }
   }
   return crop;
@@ -232,8 +256,10 @@ function componentCrop(labels: Mat, comp: Component, w: number): Uint8Array {
 
 /**
  * Signed distance field of a binary square frame, as 0/255 bytes (127 = zero
- * distance, >127 inside ink, <127 in background). Distance is measured by
- * `distanceTransform` (Euclidean, precise mask), clipped to +/-`clip`.
+ * distance, >127 inside ink, <127 in background). Distance is the exact
+ * Euclidean distance to the nearest opposite-class pixel (`distanceTransform`
+ * with DIST_MASK_PRECISE is reproduced by `distanceTransformL2`), clipped to
+ * +/-`clip`.
  *
  * This is what the matcher compares: two shapes agree when their ink/background
  * *boundaries* coincide, so stroke weight does not have to match. Binary masks
@@ -241,103 +267,93 @@ function componentCrop(labels: Mat, comp: Component, w: number): Uint8Array {
  * template `5` does (measured 0.763 vs 0.713 on sudokuTest2.jpeg r3c2).
  */
 function signedDistanceField(bytes: Uint8Array, size: number, clip: number): Uint8Array {
-  const ink = matFromBytes(size, size, bytes);
-  const bg = new cv.Mat();
-  cv.bitwise_not(ink, bg);
-  const distInk = new cv.Mat();
-  const distBg = new cv.Mat();
-  cv.distanceTransform(ink, distInk, cv.DIST_L2, cv.DIST_MASK_PRECISE);
-  cv.distanceTransform(bg, distBg, cv.DIST_L2, cv.DIST_MASK_PRECISE);
-  const di = new Float32Array(distInk.data.buffer, distInk.data.byteOffset, size * size);
-  const db = new Float32Array(distBg.data.buffer, distBg.data.byteOffset, size * size);
+  const ink = planeFromBytes(size, size, bytes);
+  const bg = plane(size, size);
+  for (let i = 0; i < bytes.length; i++) bg.data[i] = bytes[i]! === 0 ? 255 : 0;
+  const di = distanceTransformL2(ink);
+  const db = distanceTransformL2(bg);
   const out = new Uint8Array(size * size);
   for (let i = 0; i < size * size; i++) {
     const v = Math.max(-clip, Math.min(clip, di[i]! - db[i]!));
     out[i] = Math.round(127 + (v * 127) / clip);
   }
-  ink.delete();
-  bg.delete();
-  distInk.delete();
-  distBg.delete();
   return out;
 }
 
 /** Signed distance field of one template, normalized to the `normSize` frame, cached. */
-function templateField(cache: Map<string, Mat>, t: DigitTemplate, normSize: number, clip: number): Mat {
+function templateField(
+  cache: Map<string, Uint8Array>,
+  t: DigitTemplate,
+  normSize: number,
+  clip: number,
+): Uint8Array {
   const key = `${t.font}:${t.digit}:${normSize}:${clip}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const src = matFromBytes(TEMPLATE_HEIGHT, t.width, templateToBytes(t));
-  const dst = new cv.Mat();
-  cv.resize(src, dst, new cv.Size(normSize, normSize), 0, 0, cv.INTER_AREA);
-  src.delete();
+  const src = planeFromBytes(t.width, TEMPLATE_HEIGHT, templateToBytes(t));
+  const downscaled = resizeArea(src, normSize, normSize);
   const bin = new Uint8Array(normSize * normSize);
-  for (let i = 0; i < normSize * normSize; i++) bin[i] = dst.data[i]! > 127 ? 255 : 0;
-  dst.delete();
-  const field = matFromBytes(normSize, normSize, signedDistanceField(bin, normSize, clip));
+  for (let i = 0; i < normSize * normSize; i++) bin[i] = downscaled.data[i]! > 127 ? 255 : 0;
+  const field = signedDistanceField(bin, normSize, clip);
   cache.set(key, field);
   return field;
 }
 
 /**
- * Recognize all 81 cells. Borrows `grid` and `cells` read-only (the caller
- * owns the Mats); the result is plain JS. Throws
- * SudokuParseError(CELL_UNRECOGNIZED) for the first cell whose digit cannot be
- * read with sufficient confidence.
+ * Recognize all 81 cells. Borrows `grid` and `cells` read-only; the result is
+ * plain JS. A cell is `0` when no component survives the geometric filter (no
+ * `componentArea`) or when the surviving component matches no template
+ * confidently (score below `minScore`, or a lead below `minMargin` over the
+ * runner-up digit) — the latter keeps its `componentArea` and scores so a
+ * caller can count the cells it should show the user.
  */
 export function recognizeDigits(
   grid: GridResult,
   cells: CellsResult,
   params: RecognizeParams = DEFAULT_RECOGNIZE_PARAMS,
 ): RecognizeResult {
-  const s = grid.square.cols;
+  const s = grid.outputSize;
   const ink = grid.squareInk.data;
-  const templateCache = new Map<string, Mat>();
+  const templateCache = new Map<string, Uint8Array>();
   const recognitions: CellRecognition[] = [];
 
   for (const cell of cells.cells) {
     const { bytes, w, h } = boxBytes(ink, s, cell);
-    const boxMat = matFromBytes(h, w, bytes);
-    const { comps, labels } = components(boxMat, w, h, params);
+    const boxPlane = planeFromBytes(w, h, bytes);
+    const { comps, labels } = components(boxPlane, w, h, params);
 
     const comp = pickDigit(comps, params);
 
     if (!comp) {
-      boxMat.delete();
-      labels.delete();
       recognitions.push({
-        index: cell.index, row: cell.row, col: cell.col,
-        digit: 0, score: 0, margin: 0, runnerUp: 0,
-        normalizedWidth: 0, normalizedHeight: 0, componentArea: 0,
+        index: cell.index,
+        row: cell.row,
+        col: cell.col,
+        digit: 0,
+        score: 0,
+        margin: 0,
+        runnerUp: 0,
+        normalizedWidth: 0,
+        normalizedHeight: 0,
+        componentArea: 0,
       });
       continue;
     }
 
     const crop = componentCrop(labels, comp, w);
-    const cropMat = matFromBytes(comp.height, comp.width, crop);
-    const norm = new cv.Mat();
-    cv.resize(cropMat, norm, new cv.Size(params.normSize, params.normSize), 0, 0, cv.INTER_AREA);
+    const cropPlane = planeFromBytes(comp.width, comp.height, crop);
+    const norm = resizeArea(cropPlane, params.normSize, params.normSize);
     const bin = new Uint8Array(params.normSize * params.normSize);
     for (let i = 0; i < bin.length; i++) bin[i] = norm.data[i]! > 127 ? 255 : 0;
-    cropMat.delete();
-    norm.delete();
-    const field = matFromBytes(
-      params.normSize,
-      params.normSize,
-      signedDistanceField(bin, params.normSize, params.sdfClip),
-    );
+    const field = signedDistanceField(bin, params.normSize, params.sdfClip);
 
     const bestByDigit = new Array<number>(10).fill(0);
     for (const t of digitTemplates) {
       const tField = templateField(templateCache, t, params.normSize, params.sdfClip);
-      const res = new cv.Mat();
-      cv.matchTemplate(field, tField, res, cv.TM_CCOEFF_NORMED);
-      const loc = cv.minMaxLoc(res);
-      res.delete();
-      const s = Number.isFinite(loc.maxVal) ? loc.maxVal : 0;
-      if (s > bestByDigit[t.digit]!) bestByDigit[t.digit] = s;
+      const score = nccNormed(field, tField);
+      const value = Number.isFinite(score) ? score : 0;
+      if (value > bestByDigit[t.digit]!) bestByDigit[t.digit] = value;
     }
-    field.delete();
 
     let digit = 0;
     let score = 0;
@@ -357,35 +373,31 @@ export function recognizeDigits(
     }
     const margin = score - runnerScore;
 
-    if (score < params.minScore) {
-      throw new SudokuParseError(
-        'CELL_UNRECOGNIZED',
-        `cell r${cell.row}c${cell.col}: best score ${score.toFixed(3)} below minScore ${params.minScore}`,
-      );
-    }
-    if (margin < params.minMargin) {
-      throw new SudokuParseError(
-        'CELL_UNRECOGNIZED',
-        `cell r${cell.row}c${cell.col}: digit ${digit} score ${score.toFixed(3)} margin ${margin.toFixed(3)} ` +
-          `vs runner-up ${runnerUp} below minMargin ${params.minMargin}`,
-      );
-    }
-
-    boxMat.delete();
-    labels.delete();
-
+    // A surviving component that no template matches well is a blank cell, not
+    // an error. Smudges, dirt, pen marks, torn line fragments and handwriting
+    // pass the geometric filter but score below `minScore`; aborting the whole
+    // scan on one of them is the wrong trade for a user photographing a page.
+    // The cell is left empty, and `componentArea` > 0 with `digit` 0 identifies
+    // exactly those cells so the app can report them to the user.
     recognitions.push({
-      index: cell.index, row: cell.row, col: cell.col,
-      digit, score, margin, runnerUp,
-      normalizedWidth: params.normSize, normalizedHeight: params.normSize,
+      index: cell.index,
+      row: cell.row,
+      col: cell.col,
+      digit,
+      score,
+      margin,
+      runnerUp,
+      normalizedWidth: params.normSize,
+      normalizedHeight: params.normSize,
       componentArea: comp.area,
     });
   }
 
-  for (const m of templateCache.values()) m.delete();
   templateCache.clear();
 
   const gridOut: number[][] = [];
-  for (let r = 0; r < 9; r++) gridOut.push(recognitions.slice(r * 9, r * 9 + 9).map((rc) => rc.digit));
+  for (let r = 0; r < 9; r++) {
+    gridOut.push(recognitions.slice(r * 9, r * 9 + 9).map((rc) => rc.digit));
+  }
   return { grid: gridOut, recognitions };
 }

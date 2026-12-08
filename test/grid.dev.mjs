@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preprocessImage } from '../dist/preprocess.js';
 import { detectGrid } from '../dist/grid.js';
-import { cv, matFromBytes } from '../dist/cv.js';
+import { cv, matFromBytes } from '../oracle/dist/cv.js'; // the OpenCV-era build (test/oracle.dev.cjs)
 
 const argv = process.argv.slice(2);
 const params = argv.length

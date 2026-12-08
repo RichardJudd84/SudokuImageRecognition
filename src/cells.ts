@@ -38,7 +38,7 @@
 // == ink), so that formula yields empty cells. See PLAN.md, Stage 3
 // checkpoint.
 
-import { cv, matFromBytes } from './cv.js';
+import { dilate } from './img.js';
 import type { GridResult } from './grid.js';
 import { SudokuParseError } from './errors.js';
 
@@ -85,15 +85,15 @@ export interface CellBox {
 }
 
 /**
- * One of the 81 cells (row-major, `index = row * 9 + col`). Plain JS - no Mat
- * ownership to manage.
+ * One of the 81 cells (row-major, `index = row * 9 + col`). Plain JS.
  *
  * A cell is NOT classified empty here: every box keeps grid-line bleed (it is
  * inset 1 px from a ~2 px wide line), and the bleed of a busy page
- * (sudokuTest.jpg: 145-420 px per empty box) overlaps the ink of a light
- * printed glyph (sudokuTest2.jpeg: 271-516 px per clue box), so no ink-count
- * threshold separates them. Stage 4 separates them geometrically, by
- * component shape, and reports the digit for each box.
+ * (sudokuTest.jpg: 126-409 px per empty box, measured at the shipped
+ * threshold) overlaps the ink of a light printed glyph (sudokuTest2.jpeg:
+ * 285-521 px per clue box), so no ink-count threshold separates them. Stage 4
+ * separates them geometrically, by component shape, and reports the digit for
+ * each box.
  */
 export interface Cell {
   index: number;
@@ -226,33 +226,21 @@ function countInk(ink: Uint8Array, s: number, box: CellBox): number {
 }
 
 /**
- * Extract the 81 cells from a detected grid.
- *
- * Borrows `grid`'s Mats read-only (the caller still owns and deletes them);
- * returns plain JS only, so there is nothing to clean up on the result.
- * The dilated mask it builds for line fitting is owned and deleted here.
+ * Extract the 81 cells from a detected grid. Borrows `grid` read-only and
+ * returns plain JS; the dilated plane it builds for line fitting is
+ * internal.
  */
-export function extractCells(
-  grid: GridResult,
-  params: CellParams = DEFAULT_CELL_PARAMS,
-): CellsResult {
-  const s = grid.square.cols;
+export function extractCells(grid: GridResult, params: CellParams = DEFAULT_CELL_PARAMS): CellsResult {
+  const s = grid.outputSize;
   const ink = grid.squareInk.data;
 
   let rowLines: number[] | null;
   let colLines: number[] | null;
   if (params.dilateSize > 1) {
-    const dilated = matFromBytes(s, s, new Uint8Array(s * s));
-    const kernel = new cv.Mat(params.dilateSize, params.dilateSize, cv.CV_8UC1);
-    kernel.data.fill(1);
-    try {
-      cv.dilate(grid.squareInk, dilated, kernel);
-      rowLines = fitLattice(coverage(dilated.data, s, true), s, params);
-      colLines = fitLattice(coverage(dilated.data, s, false), s, params);
-    } finally {
-      kernel.delete();
-      dilated.delete();
-    }
+    // A k x k square structuring element is (k-1)/2 iterations of 3x3.
+    const dilated = dilate(grid.squareInk, (params.dilateSize - 1) / 2);
+    rowLines = fitLattice(coverage(dilated.data, s, true), s, params);
+    colLines = fitLattice(coverage(dilated.data, s, false), s, params);
   } else {
     rowLines = fitLattice(coverage(ink, s, true), s, params);
     colLines = fitLattice(coverage(ink, s, false), s, params);

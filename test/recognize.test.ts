@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preprocessImage } from '../src/preprocess.js';
@@ -12,8 +12,7 @@ import {
   type Component,
 } from '../src/recognize.js';
 import { digitTemplates, templateToBytes, TEMPLATE_HEIGHT, type DigitTemplate } from '../src/templates.js';
-import { matFromBytes } from '../src/cv.js';
-import { SudokuParseError } from '../src/errors.js';
+import { planeFromBytes } from '../src/img.js';
 
 const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
 const JPEG2_PATH = fileURLToPath(new URL('../sudokuTest2.jpeg', import.meta.url));
@@ -43,14 +42,6 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
   const grid = detectGrid(pre);
   const cells = extractCells(grid);
   const res: RecognizeResult = recognizeDigits(grid, cells);
-
-  afterAll(() => {
-    grid.square.delete();
-    grid.squareInk.delete();
-    grid.linesWarped.delete();
-    pre.gray.delete();
-    pre.ink.delete();
-  });
 
   it('reads the 30 printed clues and 51 empty cells exactly', () => {
     expect(res.grid).toEqual(GT);
@@ -84,6 +75,9 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
   });
 
   it('empty cells report no digit, no score and no component', () => {
+    // Calibrated anchor: at the shipped threshold the geometric filter rejects
+    // every grid-line bleed in the 51 empty boxes, so the matcher is never
+    // reached there - `unrecognized` is 0 for this sample.
     for (const rc of res.recognitions) {
       if (GT[rc.row]![rc.col] !== 0) continue;
       expect(rc.digit).toBe(0);
@@ -95,10 +89,11 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
   });
 
   it('digit components are glyph-sized and normalized to the configured square', () => {
-    // Calibrated anchor (Stage 10 checkpoint): on this sample the surviving
-    // components are 212-449 ink px with bboxes 13-25 x 32-34 px inside
-    // 41-45 x 40-43 px boxes, i.e. a digit, never grid-line bleed: bleed measures
-    // <= 58 ink px (the max over all three samples) and spans a box dimension.
+    // Calibrated anchor (re-measured at the shipped threshold by
+    // test/anchors.dev.mjs): on this sample the surviving components are
+    // 205-410 ink px inside 41-45 x 40-43 px boxes, i.e. a digit, never
+    // grid-line bleed: bleed reaches 359 ink px but spans a box dimension, so
+    // `lineSpanFrac` rejects every one of it.
     const { minComponentArea, normSize } = DEFAULT_RECOGNIZE_PARAMS;
     for (const rc of res.recognitions) {
       if (rc.componentArea === 0) continue;
@@ -108,11 +103,11 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
       expect(rc.normalizedHeight).toBe(normSize);
     }
     const areas = res.recognitions.map((rc) => rc.componentArea).filter((a) => a > 0).sort((a, b) => a - b);
-    expect(areas[0]).toBe(212);
-    expect(areas[areas.length - 1]).toBe(449);
+    expect(areas[0]).toBe(205);
+    expect(areas[areas.length - 1]).toBe(410);
   });
 
-  it('borrows the input Mats read-only: a second pass gives identical output', () => {
+  it('borrows the input planes read-only: a second pass gives identical output', () => {
     const again = recognizeDigits(grid, cells);
     expect(again.grid).toEqual(res.grid);
     expect(again.recognitions.map((rc) => rc.score)).toEqual(res.recognitions.map((rc) => rc.score));
@@ -140,14 +135,6 @@ describe('recognizeDigits(sudokuTest2.jpeg)', () => {
   const cells = extractCells(grid);
   const res = recognizeDigits(grid, cells);
 
-  afterAll(() => {
-    grid.square.delete();
-    grid.squareInk.delete();
-    grid.linesWarped.delete();
-    pre.gray.delete();
-    pre.ink.delete();
-  });
-
   it('reads the 26 printed clues and 55 empty cells exactly', () => {
     expect(res.grid).toEqual(GT2);
     expect(res.grid.flat().filter((d) => d > 0)).toHaveLength(26);
@@ -164,7 +151,7 @@ describe('recognizeDigits(sudokuTest2.jpeg)', () => {
   });
 
   it('finds no digit in any empty cell (zero spurious survivors)', () => {
-    // Calibrated anchor (Stage 9): the geometric component filter rejects every
+    // Calibrated anchor: the geometric component filter rejects every
     // grid-line fragment in the 55 empty boxes, so nothing reaches the matcher.
     for (const rc of res.recognitions) {
       if (GT2[rc.row]![rc.col] !== 0) continue;
@@ -175,16 +162,17 @@ describe('recognizeDigits(sudokuTest2.jpeg)', () => {
 
   it('keeps the digit printed flush against the grid line (r7c8)', () => {
     // Measured: its component bbox touches the box right edge (grid-line ink
-    // fused with the glyph) and is kept because it fills 56 % of its bbox.
+    // fused with the glyph) and is kept because it fills like a glyph, not like
+    // a ring: 278 ink px.
     const rc = res.recognitions[7 * 9 + 8]!;
     expect(rc.digit).toBe(3);
     expect(rc.componentArea).toBeGreaterThan(0);
   });
 
   it('recognizes the `5` at 0-based r3c2 over the `6` that beats it on ink overlap', () => {
-    // Measured: binary template matching ranks `6` first (0.598 vs 0.558) and
-    // ink overlap ranks `6` first (0.763 vs 0.713); the signed distance field
-    // ranks `5` first (0.79 vs 0.66).
+    // Measured at the shipped threshold: the signed distance field ranks `5`
+    // first (0.818) with `6` runner-up (0.695). Binary ink overlap ranks `6`
+    // first, which is why the matcher compares boundaries, not ink areas.
     const rc = res.recognitions[3 * 9 + 2]!;
     expect(rc.digit).toBe(5);
     expect(rc.runnerUp).toBe(6);
@@ -195,7 +183,7 @@ describe('recognizeDigits(sudokuTest2.jpeg)', () => {
 describe('recognizeDigits(sudokuTest3.jpeg)', () => {
   // A book page (page 60) photographed at 1448x2573: the print is small - digits
   // are 19-21 px tall inside 46-48 px boxes, so their dilated strokes measure only
-  // 77-154 ink px, the tightest print measured on any sample. The 36 clues read
+  // 71-152 ink px, the tightest print measured on any sample. The 36 clues read
   // cell by cell, no duplicate in any row, column or 3x3 box.
   const GT3 = [
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -214,14 +202,6 @@ describe('recognizeDigits(sudokuTest3.jpeg)', () => {
   const grid = detectGrid(pre);
   const cells = extractCells(grid);
   const res = recognizeDigits(grid, cells);
-
-  afterAll(() => {
-    grid.square.delete();
-    grid.squareInk.delete();
-    grid.linesWarped.delete();
-    pre.gray.delete();
-    pre.ink.delete();
-  });
 
   it('reads the 36 printed clues and 45 empty cells exactly', () => {
     expect(res.grid).toEqual(GT3);
@@ -251,10 +231,9 @@ describe('recognizeDigits(sudokuTest3.jpeg)', () => {
   });
 
   it('keeps the thinnest printed strokes (`1` at r7c5, `7` at r1c5)', () => {
-    // Measured: the `1` at r7c5 is 8x21 px and 77 ink px - the smallest printed
-    // glyph on any sample (kept by minComponentArea 60; grid-line bleed tops out
-    // at 58 ink px). The `7` at r1c5 is 13x20 px and 92 ink px, its box holding
-    // six rejected line fragments.
+    // Measured at the shipped threshold: the `1` at r7c5 is 71 ink px - the
+    // smallest printed glyph on any sample (kept by minComponentArea 60). The
+    // `7` at r1c5 is 91 ink px, its box holding several rejected line fragments.
     const one = res.recognitions[7 * 9 + 5]!;
     expect(one.digit).toBe(1);
     expect(one.componentArea).toBeGreaterThanOrEqual(DEFAULT_RECOGNIZE_PARAMS.minComponentArea);
@@ -278,15 +257,16 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
 
   function syntheticGrid(mask: Uint8Array): GridResult {
     return {
-      square: matFromBytes(S, S, new Uint8Array(S * S)),
-      squareInk: matFromBytes(S, S, mask),
-      linesWarped: matFromBytes(S, S, new Uint8Array(S * S)),
+      square: planeFromBytes(S, S, new Uint8Array(S * S)),
+      squareInk: planeFromBytes(S, S, mask),
+      linesWarped: planeFromBytes(S, S, new Uint8Array(S * S)),
       corners: {
         tl: { x: 0, y: 0 },
         tr: { x: S - 1, y: 0 },
         br: { x: S - 1, y: S - 1 },
         bl: { x: 0, y: S - 1 },
       },
+      outputSize: S,
     };
   }
 
@@ -303,7 +283,7 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
    * cell. The template strokes are thickened by 1 px first: `squareInk` comes from
    * the dilated ink mask (Stage 1), so printed strokes are 2-3 px wide, while a
    * font render gives 1 px antialiased strokes - a serif `1` rendered thin has
-   * ~47 ink px in the cell, below the area floor, while a printed one has 77-449
+   * ~47 ink px in the cell, below the area floor, while a printed one has 71-410
    * px. Scale 0.45 of the template height = 36 px, i.e. 0.81 of the detected cell
    * box height (44 px), the tallest digit/box ratio measured on the samples
    * (sudokuTest.jpg digits are 33 px tall in a 41-45 px box, sudokuTest2.jpeg
@@ -345,14 +325,7 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
 
   function recognize(mask: Uint8Array): RecognizeResult {
     const grid = syntheticGrid(mask);
-    try {
-      const cells = extractCells(grid);
-      return recognizeDigits(grid, cells);
-    } finally {
-      grid.square.delete();
-      grid.squareInk.delete();
-      grid.linesWarped.delete();
-    }
+    return recognizeDigits(grid, extractCells(grid));
   }
 
   it('a grid with only lines recognizes 81 empty cells', () => {
@@ -377,23 +350,23 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
     }
   });
 
-  it('throws CELL_UNRECOGNIZED for a digit-sized blob no template matches', () => {
+  it('reads a digit-sized blob no template matches as an empty cell', () => {
     // Solid 20x20 square: survives the component filter (area 400, not thin,
-    // not edge-touching) but has zero variance, so TM_CCOEFF_NORMED scores 0
-    // for every template -> below minScore.
+    // not edge-touching) but has zero variance, so the normalized correlation
+    // scores 0 for every template -> below minScore. One unreadable cell must
+    // not abort the scan: it stays 0, and keeps its component area so a caller
+    // can count the cells to show the user.
     const mask = syntheticMask();
     const box = boxOf(2, 7);
     const x = box.x0 + 14, y = box.y0 + 14;
     for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) mask[(y + j) * S + (x + i)] = 255;
-    let err: unknown;
-    try {
-      recognize(mask);
-    } catch (e) {
-      err = e;
-    }
-    expect(err).toBeInstanceOf(SudokuParseError);
-    expect((err as SudokuParseError).code).toBe('CELL_UNRECOGNIZED');
-    expect((err as SudokuParseError).message).toContain('r2c7');
+
+    const res = recognize(mask);
+    const rc = res.recognitions[2 * 9 + 7]!;
+    expect(rc.digit).toBe(0);
+    expect(rc.componentArea).toBeGreaterThanOrEqual(DEFAULT_RECOGNIZE_PARAMS.minComponentArea);
+    expect(rc.score).toBeLessThan(DEFAULT_RECOGNIZE_PARAMS.minScore);
+    expect(res.grid.flat().filter((d) => d > 0)).toHaveLength(0);
   });
 
   it('rejects thin, spanning components as grid-line bleed, not digits', () => {
@@ -430,7 +403,7 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
 
   it('rejects sub-threshold specks as noise', () => {
     // 6x6 stamp = 36 ink px, below the 60 px floor (measured grid-line specks
-    // and short bars are 15-26 px on the three samples).
+    // and short bars are 1-26 px of ink on the three samples).
     const mask = syntheticMask();
     const box = boxOf(1, 1);
     const x = box.x0 + 10, y = box.y0 + 10;
@@ -472,15 +445,14 @@ describe('pickDigit (component filter rules)', () => {
   });
 
   it('keeps thin printed glyphs (measured 1s and 7s of sudokuTest3.jpeg)', () => {
-    // The book-page glyphs are light: the `1` at r7c5 is 8x21 with 77 ink px
-    // (density 0.46), the `7` at r1c5 is 13x20 with 92 ink px (density 0.35).
-    // Both are inset in the box and span 0.42-0.50 of a box dimension, so the
-    // 60 px area floor keeps them (the floor the newspaper sample allowed, 120,
-    // deleted every `1` and `7`).
-    const one = mk(20, 12, 8, 21, 77);
-    const seven = mk(17, 13, 13, 20, 92);
-    expect(pickDigit([one], P)?.area).toBe(77);
-    expect(pickDigit([seven], P)?.area).toBe(92);
+    // The book-page glyphs are light: the `1` at r7c5 is 8x21 with 71 ink px
+    // and the `7` at r1c5 is 13x20 with 91 ink px. Both are inset in the box and
+    // span 0.42-0.50 of a box dimension, so the 60 px area floor keeps them (the
+    // floor the newspaper sample allowed, 120, deleted every `1` and `7`).
+    const one = mk(20, 12, 8, 21, 71);
+    const seven = mk(17, 13, 13, 20, 91);
+    expect(pickDigit([one], P)?.area).toBe(71);
+    expect(pickDigit([seven], P)?.area).toBe(91);
   });
 
   it('rejects noise, spanning line bars, short bars and sparse edge rings', () => {
