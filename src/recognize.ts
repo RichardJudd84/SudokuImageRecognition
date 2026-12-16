@@ -106,26 +106,39 @@ export interface RecognizeParams {
    */
   sdfClip: number;
   /**
-   * Winning score floor, below which the cell reads as empty. Measured worst
-   * real digit on the three samples at the shipped threshold (block 23, C 13):
-   * 0.636 (newspaper) / 0.624 (book page) / 0.608 (sudokuTest3.jpeg). No empty
-   * cell produces a component at that threshold, so 0.55 sits 0.058 below the
-   * weakest glyph with nothing above it to reject.
+   * Winning score floor, below which the cell reads as empty. The floor is
+   * calibrated against the *weakest correct digit*, not the strongest wrong
+   * one: measured worst real digit on the three clean samples (block 23,
+   * C 13) is 0.608-0.677, but a glare-washed print scores far lower while
+   * still being the right digit - sdk_fail_2.jpeg r1c0 `4` measures 0.456
+   * and sdk_fail_1.jpeg r0c1 `1` measures 0.503. The worst measured wrong
+   * component (glare-fused blob, sdk_fail_1.jpeg r4c6) scores 0.346, so 0.40
+   * sits below every correct digit and above every wrong one on the
+   * acceptance set. (An earlier 0.55 floor was calibrated on the clean
+   * samples only and would drop three correct clues on the glare photos.)
    */
   minScore: number;
   /**
-   * Winning score must exceed the best competing digit by this much. Tightest
-   * measured lead at the shipped threshold: 0.043 / 0.063 / 0.038 per sample
-   * (the r3c2 `5` of sudokuTest2.jpeg, which ink metrics rank as `6`, leads
-   * its runner-up `6` by 0.063).
+   * Winning score must exceed the best competing digit by this much. A
+   * near-tie between two digits means the component's identity is ambiguous
+   * even when its best match is decent. Tightest measured lead on a correct
+   * digit at the shipped settings: 0.011 (sudokuTest.jpeg r3c8, `8` over
+   * `6`). The one cell the margin gate rejects across the acceptance set is
+   * the glare-fused blob of sdk_fail_1.jpeg r4c6: `8` at 0.346 over `6` at
+   * 0.344, margin 0.002 - the blob is half of each, and an empty cell the
+   * user is told to check beats a wrong readonly clue.
    */
   minMargin: number;
   /**
-   * Cell box components are found with 4-connectivity, matching
-   * `connectedComponentsWithStats(RETR 4)` of the OpenCV build. 8-connectivity is
-   * an option for calibration: thin glyph strokes that break into 4-connected
-   * fragments on a sparse ink mask stay whole when diagonals count, at the cost
-   * of linking grid-line bleed together.
+   * Connectivity for the box component search. 8 is the default: a sparse
+   * ink mask can break a thin glyph stroke into 4-connected fragments that
+   * the area floor then drops or the largest-fragment rule splits (measured:
+   * sdk_fail_1.jpeg r2c2 `3`, its two bowls split 61/78 px under 4-conn -
+   * the bottom bowl alone was picked and read as `4`; 8-conn rejoins them
+   * into one 140 px component that reads `3`). The cost is that grid-line
+   * bleed can link through diagonal pixels, but the geometric filter
+   * (`lineSpanFrac` / `minFillDensity`) removes the merged rings and bars,
+   * and all five acceptance photos recognize identically or better under 8.
    */
   connectivity: 4 | 8;
 }
@@ -136,9 +149,9 @@ export const DEFAULT_RECOGNIZE_PARAMS: RecognizeParams = {
   minComponentArea: 60,
   normSize: 40,
   sdfClip: 6,
-  minScore: 0.55,
+  minScore: 0.4,
   minMargin: 0.005,
-  connectivity: 4,
+  connectivity: 8,
 };
 
 /** One connected component of a box (label >= 1, tight bbox). */
@@ -161,7 +174,10 @@ export interface CellRecognition {
   index: number;
   row: number;
   col: number;
-  /** 0 = empty cell: no surviving component, or one no template matched. */
+  /**
+   * 0 = empty cell: no surviving component, or the winning component did not
+   * clear the `minScore` / `minMargin` gates.
+   */
   digit: number;
   /** Best field-correlation score of the winning digit (0 for a cell with no component). */
   score: number;
@@ -372,6 +388,17 @@ export function recognizeDigits(
       }
     }
     const margin = score - runnerScore;
+
+    // The gates: a component that no template matches confidently - score
+    // below `minScore`, or a lead below `minMargin` over the runner-up -
+    // reads as empty, with its scores and area recorded so a caller can
+    // count the cells it should show the user. A smudge, dirt, a pen mark or
+    // a glare-fused blob passes the geometric filter but is not a digit, and
+    // one such cell must not abort the whole scan; an empty cell the user is
+    // told to check is a better answer than a wrong readonly clue.
+    if (digit > 0 && (score < params.minScore || margin < params.minMargin)) {
+      digit = 0;
+    }
 
     // A surviving component that no template matches well is a blank cell, not
     // an error. Smudges, dirt, pen marks, torn line fragments and handwriting

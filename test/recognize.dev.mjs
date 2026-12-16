@@ -46,6 +46,32 @@ const GT = {
     [2, 6, 0, 7, 0, 1, 0, 3, 4],
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
   ],
+  // Phone photos (skew, uneven light, glare). sdk_fail_1 r4c6 is a 6 fused
+  // with a glare slash; with the gates off (this tool's default) it scores
+  // ~0.35 and reads as a wrong digit - that is the cell the shipped
+  // minScore/minMargin gates deliberately turn into empty + unrecognized.
+  'sdk_fail_1.jpeg': [
+    [7, 1, 0, 4, 0, 0, 0, 0, 0],
+    [0, 4, 0, 6, 0, 0, 0, 1, 5],
+    [0, 0, 3, 0, 5, 0, 8, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 8, 0],
+    [0, 0, 7, 0, 0, 0, 6, 0, 0],
+    [0, 6, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 9, 0, 3, 0, 7, 0, 0],
+    [1, 7, 0, 0, 0, 8, 0, 2, 0],
+    [0, 0, 0, 0, 0, 2, 0, 6, 4],
+  ],
+  'sdk_fail_2.jpeg': [
+    [0, 0, 9, 0, 2, 0, 0, 6, 0],
+    [4, 0, 0, 0, 7, 0, 8, 0, 0],
+    [0, 6, 0, 0, 0, 0, 7, 0, 5],
+    [3, 0, 0, 0, 0, 8, 0, 0, 0],
+    [0, 0, 0, 2, 0, 1, 0, 0, 0],
+    [0, 0, 0, 5, 0, 0, 0, 0, 1],
+    [7, 0, 3, 0, 0, 0, 0, 8, 0],
+    [0, 0, 4, 0, 5, 0, 0, 0, 9],
+    [0, 8, 0, 0, 9, 0, 2, 0, 0],
+  ],
 };
 
 import { readFileSync } from 'node:fs';

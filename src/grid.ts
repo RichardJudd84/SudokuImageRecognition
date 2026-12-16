@@ -203,32 +203,50 @@ function componentPoints(labels: Int32Array, width: number, comp: { x: number; y
 export function detectGrid(pre: Preprocessed, params: GridParams = DEFAULT_GRID_PARAMS): GridResult {
   // 1) Dilate the ink so the grid border becomes one connected ring. A k x k
   //    square structuring element is (k-1)/2 iterations of the 3x3 square.
-  const k = params.dilateKernel;
-  const dilated = dilate(pre.ink, (k - 1) / 2);
-
-  // 2) 4-connected components of the dilated ink. An external contour of a
-  //    component is its boundary, so scanning components is the contour scan.
-  const { labels, components } = connectedComponents(dilated, 4);
-
-  // 3) Filter candidates: minAreaRect aspect + area fraction. The largest
-  //    survivor is the grid (must beat newspaper text, a partial second
-  //    puzzle, page-edge folds, ...).
+  //
+  //    Fallback: on a busy background (a puzzle printed on a patterned cover,
+  //    sdk_fail_1.jpeg) the default dilation can fuse the grid with nearby
+  //    decoration into one component whose rect fails the aspect filter. If no
+  //    candidate survives, retry with progressively smaller kernels - less
+  //    dilation separates touching shapes, at the cost of leaving genuinely
+  //    broken borders unbridged. The retries only run when the configured
+  //    kernel found nothing, so photos that already work are unaffected.
   const imgArea = pre.width * pre.height;
+  const kernels = [params.dilateKernel, 3, 1].filter(
+    (k, i, all) => k >= 1 && all.indexOf(k) === i,
+  );
+
+  let dilated: Plane = pre.ink;
   let best: { area: number; rect: MinRect } | null = null;
-  for (const comp of components) {
-    if (comp.area < 4) continue;
-    const rect = minAreaRect(convexHull(componentPoints(labels, dilated.width, comp)));
-    const area = rect.w * rect.h;
-    const frac = area / imgArea;
-    const aspect = Math.min(rect.w, rect.h) / Math.max(rect.w, rect.h);
-    if (
-      aspect >= params.aspectMin &&
-      aspect <= params.aspectMax &&
-      frac >= params.areaFracMin &&
-      frac <= params.areaFracMax &&
-      (!best || area > best.area)
-    ) {
-      best = { area, rect };
+  for (const k of kernels) {
+    // 2) 4-connected components of the dilated ink. An external contour of a
+    //    component is its boundary, so scanning components is the contour scan.
+    const mask = k > 1 ? dilate(pre.ink, (k - 1) / 2) : pre.ink;
+    const { labels, components } = connectedComponents(mask, 4);
+
+    // 3) Filter candidates: minAreaRect aspect + area fraction. The largest
+    //    survivor is the grid (must beat newspaper text, a partial second
+    //    puzzle, page-edge folds, ...).
+    best = null;
+    for (const comp of components) {
+      if (comp.area < 4) continue;
+      const rect = minAreaRect(convexHull(componentPoints(labels, mask.width, comp)));
+      const area = rect.w * rect.h;
+      const frac = area / imgArea;
+      const aspect = Math.min(rect.w, rect.h) / Math.max(rect.w, rect.h);
+      if (
+        aspect >= params.aspectMin &&
+        aspect <= params.aspectMax &&
+        frac >= params.areaFracMin &&
+        frac <= params.areaFracMax &&
+        (!best || area > best.area)
+      ) {
+        best = { area, rect };
+      }
+    }
+    if (best) {
+      dilated = mask;
+      break;
     }
   }
 

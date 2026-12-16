@@ -89,11 +89,13 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
   });
 
   it('digit components are glyph-sized and normalized to the configured square', () => {
-    // Calibrated anchor (re-measured at the shipped threshold by
-    // test/anchors.dev.mjs): on this sample the surviving components are
-    // 205-410 ink px inside 41-45 x 40-43 px boxes, i.e. a digit, never
-    // grid-line bleed: bleed reaches 359 ink px but spans a box dimension, so
-    // `lineSpanFrac` rejects every one of it.
+    // Calibrated anchor (re-measured at the shipped threshold and the shipped
+    // connectivity by test/anchors.dev.mjs): on this sample the surviving
+    // components are 210-415 ink px inside 41-45 x 40-43 px boxes, i.e. a
+    // digit, never grid-line bleed: bleed reaches 359 ink px but spans a box
+    // dimension, so `lineSpanFrac` rejects every one of it. (The 4-conn
+    // measurement was 205-410; 8-conn links a few diagonal bleed pixels into
+    // the components without changing any digit.)
     const { minComponentArea, normSize } = DEFAULT_RECOGNIZE_PARAMS;
     for (const rc of res.recognitions) {
       if (rc.componentArea === 0) continue;
@@ -103,8 +105,8 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
       expect(rc.normalizedHeight).toBe(normSize);
     }
     const areas = res.recognitions.map((rc) => rc.componentArea).filter((a) => a > 0).sort((a, b) => a - b);
-    expect(areas[0]).toBe(205);
-    expect(areas[areas.length - 1]).toBe(410);
+    expect(areas[0]).toBe(210);
+    expect(areas[areas.length - 1]).toBe(415);
   });
 
   it('borrows the input planes read-only: a second pass gives identical output', () => {

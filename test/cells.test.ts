@@ -139,23 +139,19 @@ describe('extractCells(synthetic 441x441 grid)', () => {
     expect(res.rowLines).toHaveLength(10);
     expect(res.colLines).toHaveLength(10);
     for (let i = 0; i < 10; i++) {
-      // The lattice is uniform, so fitted positions track the true lines to
-      // within the refine window: line/line intersections add coverage rows
-      // beside a line, skewing the refined peak by a few px at the edges.
-      expect(Math.abs(res.rowLines[i]! - linePos[i]!)).toBeLessThanOrEqual(
-        DEFAULT_CELL_PARAMS.refineWindow,
-      );
-      expect(Math.abs(res.colLines[i]! - linePos[i]!)).toBeLessThanOrEqual(
-        DEFAULT_CELL_PARAMS.refineWindow,
-      );
+      // The DP lands each position on a full-width line; line/line
+      // intersections add coverage rows beside a line, so allow a few px of
+      // skew at the edges.
+      expect(Math.abs(res.rowLines[i]! - linePos[i]!)).toBeLessThanOrEqual(6);
+      expect(Math.abs(res.colLines[i]! - linePos[i]!)).toBeLessThanOrEqual(6);
     }
 
     expect(res.cells[0]!.inkCount).toBeGreaterThanOrEqual(576);
     expect(res.cells[4 * 9 + 6]!.inkCount).toBeGreaterThanOrEqual(100);
     expect(res.cells[4 * 9 + 6]!.inkCount).toBeLessThan(450);
 
-    // Cells without content hold line bleed only. The lattice fit refines
-    // positions within +/-refineWindow, so a box can keep a full line inside
+    // Cells without content hold line bleed only. The DP can land a position
+    // a few px off a line, so a box can keep a full line inside
     // it (measured 94 px per box here); synthetic lines are 1 px wide, so
     // that bleed stays far below any real glyph (measured 285-654 px on the
     // samples).

@@ -11,14 +11,18 @@
 // 2. Coverage profile: ink pixels per row (horizontal lines) and per column
 //    (vertical lines). A grid line row covers a large fraction of the square
 //    side; a digit row covers ~a cell's worth.
-// 3. Fit a 10-position lattice: spacing in [spacingMinFrac, spacingMaxFrac]
-//    of the side, offset in [0, spacing), requiring every position's coverage
-//    in a +/-`lineWindow` band to be >= `lineCoverageFrac` * side, maximizing
-//    total coverage. A uniform lattice matches the grid geometry: perspective
-//    makes cell size vary by a few px across the grid, so the lattice is
-//    approximate - positions are then refined to the local coverage maximum in
-//    +/-`refineWindow` (verified within 1-4 px of the true lines on both
-//    samples - see PLAN.md, Stage 7).
+// 3. Fit a 10-position line chain: gaps between consecutive positions in
+//    [spacingMinFrac, spacingMaxFrac] of the side, every position's coverage
+//    in a +/-`lineWindow` band >= `lineCoverageFrac` * side, maximizing total
+//    coverage weighted by each position's longest ink run (straightness),
+//    with consecutive gaps allowed to differ by at most `gapTol`. A dynamic
+//    program (fitLines) walks the positions - not a uniform lattice - because
+//    photographed pages are not uniform: a curved page drifts its spacing
+//    across the square (sdk_fail_2.jpeg), and a cover title fused into the
+//    detected component parks uniform fits a row above the real grid
+//    (sdk_fail_1.jpeg). The run weighting and the gap tolerance are what keep
+//    the fit off digit stacks and caption bands that out-score real lines on
+//    coverage alone.
 // 4. Exactly 10 ordered positions in each direction are required, else
 //    SudokuParseError(GRID_NOT_FOUND).
 //
@@ -60,8 +64,18 @@ export interface CellParams {
   spacingMinFrac: number;
   /** Cell spacing as a fraction of the square side, upper bound (1/8). */
   spacingMaxFrac: number;
-  /** Refine each lattice position by seeking the coverage max within +/- this many px. */
-  refineWindow: number;
+  /**
+   * Max change between two consecutive gaps of a line chain, in px. A real
+   * lattice changes its spacing smoothly (measured worst step +5 px on
+   * sdk_fail_1.jpeg's 34->39; the curved page of sdk_fail_2.jpeg drifts
+   * +1..+3 per step), while
+   * the chains that fool a pure-coverage fit jump discretely - the digit-stack
+   * columns of sdk_fail_2.jpeg go 33,33,51,47,... (+18) and the caption band
+   * under the grid of sdk_fail_1.jpeg ends with a +8 step. 5 keeps every true
+   * lattice of the five acceptance photos inside the constraint (the DP then
+   * bends a line by a pixel or two rather than hop) and rejects both fakes.
+   */
+  gapTol: number;
   /** Pixels trimmed from each line position when clipping a cell box. */
   cellInset: number;
 }
@@ -72,7 +86,7 @@ export const DEFAULT_CELL_PARAMS: CellParams = {
   lineCoverageFrac: 0.25,
   spacingMinFrac: 1 / 13,
   spacingMaxFrac: 1 / 8,
-  refineWindow: 6,
+  gapTol: 5,
   cellInset: 1,
 };
 
@@ -127,90 +141,168 @@ function coverage(ink: Uint8Array, s: number, isRow: boolean): number[] {
 }
 
 /**
- * Fit the 10 line positions of one direction from a coverage profile, then
- * refine each position to the local coverage maximum. Returns null when no
- * lattice with 10 qualifying, strictly ordered positions exists.
+ * Longest unbroken ink run per row (isRow) or per column of an s x s mask.
+ * The straightness signal of the lattice fit: a dilated grid line is one run
+ * of ~the square's side, a row of aligned digits is many short runs.
  */
-function fitLattice(profile: number[], s: number, params: CellParams): number[] | null {
+function runs(ink: Uint8Array, s: number, isRow: boolean): number[] {
+  const out = new Array<number>(s).fill(0);
+  for (let i = 0; i < s; i++) {
+    let best = 0;
+    let cur = 0;
+    for (let j = 0; j < s; j++) {
+      cur = ink[isRow ? i * s + j : j * s + i] !== 0 ? cur + 1 : 0;
+      if (cur > best) best = cur;
+    }
+    out[i] = best;
+  }
+  return out;
+}
+
+/**
+ * Fit the 10 line positions of one direction from a coverage profile as a
+ * chain of positions with gaps in [spacingMinFrac, spacingMaxFrac] * s, each
+ * position's band coverage >= `lineCoverageFrac` * s, maximizing the total
+ * coverage weighted by the line's own straightness. A dynamic program over
+ * (line index, position, previous gap) with a `gapTol` limit on how much two
+ * consecutive gaps may differ; returns null when no chain of 10 qualifying
+ * positions exists.
+ *
+ * Why a DP and not a uniform lattice fit: photographed pages are not uniform.
+ * A curved page (sdk_fail_2.jpeg) drifts its line spacing from ~43 to ~52 px
+ * across the square, so no single (spacing, offset) pairs with all 10 lines;
+ * the best uniform fit stopped at 421 and clipped the bottom border at 435,
+ * shifting every row up by one. A cover title fused into the detected
+ * component (sdk_fail_1.jpeg) parks high-scoring uniform lattices on the
+ * title plateau one row above the real grid. The DP considers every non-
+ * uniform chain, so both the curved spacing drift and the inflated component
+ * fall out for free.
+ *
+ * Two extra signals keep the DP off chains that merely *look* like lines in
+ * coverage alone. (1) Straightness: a position scores `band * (1 + run / s)`,
+ * where `run` is the longest unbroken ink run inside its +/-`lineWindow`
+ * band - a real grid line runs the width of the square in one piece (after
+ * dilation), while a row of aligned clue digits (sdk_fail_2.jpeg's digit
+ * stacks at x 33/66/99) or a caption band (sdk_fail_1.jpeg, y 429) is many
+ * short runs at similar total coverage. (2) Gap regularity: the previous-gap
+ * dimension plus `gapTol` rejects chains whose spacing jumps between steps -
+ * digit stacks (33,33,51,...) and the caption band (+8 step) cannot be
+ * assembled into a smooth chain, while a real lattice's smooth drift always
+ * can. Measured on the five acceptance photos: both signals are necessary
+ * (coverage alone mis-fits both sdk_fail photos) and together they are
+ * sufficient without touching the three calibrated samples.
+ */
+function fitLines(
+  profile: number[],
+  runProfile: number[],
+  s: number,
+  params: CellParams,
+): number[] | null {
   const cumulative = [0];
   for (let i = 0; i < s; i++) cumulative.push(cumulative[i]! + profile[i]!);
   const band = (from: number, to: number): number =>
     cumulative[Math.min(s, to + 1)]! - cumulative[Math.max(0, from)]!;
 
-  const minSpacing = Math.max(2, Math.floor(s * params.spacingMinFrac));
-  const maxSpacing = Math.ceil(s * params.spacingMaxFrac);
+  const minGap = Math.max(2, Math.floor(s * params.spacingMinFrac));
+  const maxGap = Math.max(minGap + 1, Math.ceil(s * params.spacingMaxFrac));
   const required = params.lineCoverageFrac * s;
+  const LINES = 10;
+  const NG = maxGap - minGap + 1; // gap values minGap..maxGap as slots
 
-  const candidates: Array<{ spacing: number; offset: number; score: number }> = [];
-  for (let spacing = minSpacing; spacing <= maxSpacing; spacing++) {
-    for (let offset = 0; offset <= spacing; offset++) {
-      let score = 0;
-      let ok = true;
-      for (let k = 0; k < 10; k++) {
-        // The last lattice position may run past the square edge; a grid
-        // whose final line sits on the border is clamped, not rejected.
-        const p = Math.min(offset + k * spacing, s - 1);
-        const coverageBand = band(p - params.lineWindow, p + params.lineWindow);
-        if (coverageBand < required) {
-          ok = false;
-          break;
+  // score[p]: coverage x straightness when a line sits at p; -1 below the floor.
+  const score = new Float64Array(s).fill(-1);
+  for (let p = 0; p < s; p++) {
+    const v = band(p - params.lineWindow, p + params.lineWindow);
+    if (v < required) continue;
+    let run = 0;
+    for (let q = Math.max(0, p - params.lineWindow); q <= Math.min(s - 1, p + params.lineWindow); q++) {
+      if (runProfile[q]! > run) run = runProfile[q]!;
+    }
+    score[p] = v * (1 + run / s);
+  }
+
+  const NEG = -Infinity;
+  // best[k][p * NG + slot]: best total for a chain of k+1 lines whose last
+  // sits at p with previous gap minGap + slot. The k = 0 layer has a single
+  // dummy slot per position (stride 1): no gap chosen yet.
+  const best: Float64Array[] = [];
+  const predP: Int32Array[] = [];
+  const predSlot: Int32Array[] = [];
+  let prev = new Float64Array(s).fill(NEG);
+  for (let p = 0; p < s; p++) {
+    const v = score[p]!;
+    if (v >= 0) prev[p] = v;
+  }
+  best.push(prev);
+  predP.push(new Int32Array(s).fill(-1));
+  predSlot.push(new Int32Array(s).fill(-1));
+
+  for (let k = 1; k < LINES; k++) {
+    const cur = new Float64Array(s * NG).fill(NEG);
+    const argP = new Int32Array(s * NG).fill(-1);
+    const argSlot = new Int32Array(s * NG).fill(-1);
+    for (let p = 0; p < s; p++) {
+      const sc = score[p]!;
+      // A position below the coverage floor cannot host a line.
+      if (sc < 0) continue;
+      for (let g = minGap; g <= maxGap; g++) {
+        const pp = p - g;
+        if (pp < 0) continue;
+        // The first transition has no previous gap to be smooth about; later
+        // ones only accept predecessor gaps within gapTol of g.
+        const slotLo = k === 1 ? 0 : Math.max(0, g - params.gapTol - minGap);
+        const slotHi = k === 1 ? NG - 1 : Math.min(NG - 1, g + params.gapTol - minGap);
+        let bv = NEG;
+        let bs = -1;
+        for (let slot = slotLo; slot <= slotHi; slot++) {
+          const v = prev[k === 1 ? pp : pp * NG + slot]!;
+          if (v > bv) {
+            bv = v;
+            bs = slot;
+          }
         }
-        // Score on the band, not the single row: a row-only score is won by
-        // lattices parked on high-coverage rows away from the real lines.
-        score += coverageBand;
+        if (bv <= NEG) continue;
+        const slot = g - minGap;
+        const tot = bv + sc;
+        if (tot > cur[p * NG + slot]!) {
+          cur[p * NG + slot] = tot;
+          argP[p * NG + slot] = pp;
+          argSlot[p * NG + slot] = bs;
+        }
       }
-      if (ok) candidates.push({ spacing, offset, score });
+    }
+    best.push(cur);
+    predP.push(argP);
+    predSlot.push(argSlot);
+    prev = cur;
+  }
+
+  // Best chain end: the highest best[9][p, slot]; walk the predecessors back.
+  let endP = -1;
+  let endSlot = -1;
+  let endScore = NEG;
+  for (let p = 0; p < s; p++) {
+    for (let slot = 0; slot < NG; slot++) {
+      const v = best[LINES - 1]![p * NG + slot]!;
+      if (v > endScore) {
+        endScore = v;
+        endP = p;
+        endSlot = slot;
+      }
     }
   }
-  candidates.sort((a, b) => b.score - a.score);
+  if (endP < 0) return null;
 
-  // Take the highest-scoring lattice whose refined positions are usable: the
-  // top-scoring ones are often clamped to the square edge, where two
-  // positions refine onto the same line (measured on sudokuTest2.jpeg: the
-  // best lattices, sp=48 o=47 and sp=49 o=43, both put the last two
-  // positions at 436; rank 6, sp=48 o=0, is the real grid).
-  for (const candidate of candidates) {
-    const positions = refine(candidate.spacing, candidate.offset, s, band, params);
-    if (positions) return positions;
+  const positions = new Array<number>(LINES);
+  let p = endP;
+  let slot = endSlot;
+  for (let k = LINES - 1; k >= 1; k--) {
+    positions[k] = p;
+    const idx = p * NG + slot;
+    p = predP[k]![idx]!;
+    slot = predSlot[k]![idx]!;
   }
-  return null;
-}
-
-/**
- * Refine the 10 lattice positions of one direction to local coverage peaks.
- * Returns null when two positions collide (the lattice is not a usable grid).
- */
-function refine(
-  spacing: number,
-  offset: number,
-  s: number,
-  band: (from: number, to: number) => number,
-  params: CellParams,
-): number[] | null {
-  const positions: number[] = [];
-  for (let k = 0; k < 10; k++) {
-    const p = Math.min(offset + k * spacing, s - 1);
-    let bestPosition = p;
-    let bestBand = -1;
-    // Scan outwards from the lattice position so ties resolve to the
-    // position nearest to it (a dilated line gives a flat coverage plateau).
-    for (let d = 0; d <= params.refineWindow; d++) {
-      for (const q of d === 0 ? [p] : [p + d, p - d]) {
-        if (q < 0 || q >= s) continue;
-        const value = band(q - params.lineWindow, q + params.lineWindow);
-        if (value > bestBand) {
-          bestBand = value;
-          bestPosition = q;
-        }
-      }
-    }
-    positions.push(bestPosition);
-  }
-
-  // Strictly ordered, with room for a cell between every pair of lines.
-  for (let i = 1; i < 10; i++) {
-    if (positions[i]! - positions[i - 1]! < params.cellInset * 2 + 2) return null;
-  }
+  positions[0] = p;
   return positions;
 }
 
@@ -239,11 +331,21 @@ export function extractCells(grid: GridResult, params: CellParams = DEFAULT_CELL
   if (params.dilateSize > 1) {
     // A k x k square structuring element is (k-1)/2 iterations of 3x3.
     const dilated = dilate(grid.squareInk, (params.dilateSize - 1) / 2);
-    rowLines = fitLattice(coverage(dilated.data, s, true), s, params);
-    colLines = fitLattice(coverage(dilated.data, s, false), s, params);
+    rowLines = fitLines(
+      coverage(dilated.data, s, true),
+      runs(dilated.data, s, true),
+      s,
+      params,
+    );
+    colLines = fitLines(
+      coverage(dilated.data, s, false),
+      runs(dilated.data, s, false),
+      s,
+      params,
+    );
   } else {
-    rowLines = fitLattice(coverage(ink, s, true), s, params);
-    colLines = fitLattice(coverage(ink, s, false), s, params);
+    rowLines = fitLines(coverage(ink, s, true), runs(ink, s, true), s, params);
+    colLines = fitLines(coverage(ink, s, false), runs(ink, s, false), s, params);
   }
 
   if (!rowLines || !colLines) {

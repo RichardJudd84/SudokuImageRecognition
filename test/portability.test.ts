@@ -18,7 +18,7 @@ function read(rel: string) {
 /** All specifiers a module imports (static, dynamic, and re-export forms). */
 function specifiers(src: string): string[] {
   const out: string[] = [];
-  for (const m of src.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) out.push(m[1]);
+  for (const m of src.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) out.push(m[1]!);
   return out;
 }
 
