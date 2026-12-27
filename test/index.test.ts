@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseSudokuFile, parseSudokuImage, validateGrid } from '../src/index.js';
+import { parseSudokuFile, parseSudokuImage } from '../src/index.js';
 import { SudokuParseError } from '../src/errors.js';
 
 const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
@@ -57,11 +57,6 @@ const GT3 = [
   [0, 0, 0, 0, 0, 0, 0, 0, 0],
 ];
 
-const copy = (grid: number[][]) => grid.map((row) => [...row]);
-const set = (grid: number[][], row: number, col: number, v: number): void => {
-  grid[row]![col] = v;
-};
-
 describe('parseSudokuFile(sample-1.jpg)', () => {
   const puzzle = parseSudokuFile(JPEG_PATH);
 
@@ -77,6 +72,24 @@ describe('parseSudokuFile(sample-1.jpg)', () => {
     // planes and the same grid - nothing in the pipeline mutates its arguments.
     expect(parseSudokuImage(readFileSync(JPEG_PATH))).toEqual(puzzle);
     expect(parseSudokuFile(JPEG_PATH)).toEqual(puzzle);
+  });
+
+  it('exposes the per-cell recognitions behind the grid', () => {
+    // Row-major: position r * 9 + c is the cell at row r, col c, and its digit
+    // is the grid value - the confidence fields (score / margin / runnerUp /
+    // componentArea) ride along so a caller can flag uncertain reads itself.
+    expect(puzzle.recognitions).toHaveLength(81);
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        const rc = puzzle.recognitions[r * 9 + c]!;
+        expect(rc.row).toBe(r);
+        expect(rc.col).toBe(c);
+        expect(rc.digit).toBe(puzzle.grid[r]![c]);
+      }
+    }
+    const clue = puzzle.recognitions.find((rc) => rc.digit > 0)!;
+    expect(clue.score).toBeGreaterThan(0);
+    expect(clue.componentArea).toBeGreaterThan(0);
   });
 });
 
@@ -137,59 +150,5 @@ describe('parseSudokuImage failure paths', () => {
 
   it('GRID_NOT_FOUND for an image with no square grid (blank fixture)', () => {
     expect(codeOf(() => parseSudokuFile(BLANK_PATH))).toBe('GRID_NOT_FOUND');
-  });
-});
-
-describe('validateGrid', () => {
-  it('accepts the sample puzzle, an all-zero grid and a full solution', () => {
-    expect(() => validateGrid(GT)).not.toThrow();
-    expect(() => validateGrid(new Array(9).fill(0).map(() => new Array(9).fill(0)))).not.toThrow();
-    expect(() =>
-      validateGrid([
-        [5, 3, 4, 6, 7, 8, 9, 1, 2],
-        [6, 7, 2, 1, 9, 5, 3, 4, 8],
-        [1, 9, 8, 3, 4, 2, 5, 6, 7],
-        [8, 5, 9, 7, 6, 1, 4, 2, 3],
-        [4, 2, 6, 8, 5, 3, 7, 9, 1],
-        [7, 1, 3, 9, 2, 4, 8, 5, 6],
-        [9, 6, 1, 5, 3, 7, 2, 8, 4],
-        [2, 8, 7, 4, 1, 9, 6, 3, 5],
-        [3, 4, 5, 2, 8, 6, 1, 7, 9],
-      ]),
-    ).not.toThrow();
-  });
-
-  it('flags a row duplicate', () => {
-    const g = copy(GT);
-    set(g, 0, 2, 1); // row 0 already has a 1 at col 0
-    expect(() => validateGrid(g)).toThrow(/row 0: duplicate digit 1/);
-  });
-
-  it('flags a column duplicate', () => {
-    const g = copy(GT);
-    set(g, 3, 0, 1); // column 0 already has a 1 at row 0
-    expect(() => validateGrid(g)).toThrow(/column 0: duplicate digit 1/);
-  });
-
-  it('flags a 3x3 block duplicate', () => {
-    const g = copy(GT);
-    set(g, 1, 1, 4); // block r0c0 already has a 4 at r2c1 (row 1 and column 1 stay clean)
-    expect(() => validateGrid(g)).toThrow(/block r0c0: duplicate digit 4/);
-  });
-
-  it('rejects a malformed grid shape', () => {
-    const short = copy(GT);
-    short[4]!.push(0);
-    expect(() => validateGrid(short)).toThrow(/row 4 has 10 cells/);
-    expect(() => validateGrid(GT.slice(0, 8))).toThrow(/grid has 8 rows/);
-  });
-
-  it('rejects values outside 0..9', () => {
-    const g = copy(GT);
-    set(g, 0, 0, 10);
-    expect(() => validateGrid(g)).toThrow(/row 0: value 10 is not a digit/);
-    const h = copy(GT);
-    set(h, 8, 8, -1);
-    expect(() => validateGrid(h)).toThrow(/row 8: value -1 is not a digit/);
   });
 });

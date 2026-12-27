@@ -1,11 +1,13 @@
 # sudoku-image-recognition
 
 Recognize a printed Sudoku puzzle from a photo and return it as structured
-data: a 9x9 grid of digits (0 = empty cell), the clue count, and the number of
-cells whose ink matched no template. Synchronous, bytes-in / puzzle-out, and it
-throws `SudokuParseError` instead of guessing when it cannot read the image.
-Pure JavaScript — no WASM, no font files, no network, no Web Worker — so it runs
-in the browser as one lazy chunk and in Node the same way.
+data: a 9x9 grid of digits (0 = empty cell), the clue count, the number of
+cells whose ink matched no template, and the per-cell confidence behind every
+read. Synchronous, bytes-in / puzzle-out, and it throws `SudokuParseError`
+only when it cannot read the image at all — a weak or contradictory read is
+returned as data for the caller to flag, not an exception. Pure JavaScript —
+no WASM, no font files, no network, no Web Worker — so it runs in the browser
+as one lazy chunk and in Node the same way.
 
 ```js
 import { parseSudokuFile } from 'sudoku-image-recognition';
@@ -14,6 +16,7 @@ const puzzle = parseSudokuFile('puzzle.jpg');
 console.log(puzzle.grid);          // 9 rows x 9 columns, 0 = empty cell
 console.log(puzzle.clues);         // number of printed givens
 console.log(puzzle.unrecognized);  // cells with ink that no template matched
+console.log(puzzle.recognitions);  // per-cell score / margin / runnerUp / area
 ```
 
 In a browser, import the Node-free entry point (no `node:fs`), and dynamic
@@ -108,7 +111,6 @@ parse behind a dynamic import.
 ```ts
 function parseSudokuImage(bytes: Uint8Array): SudokuPuzzle;  // browser-safe entry
 function parseSudokuFile(path: string): SudokuPuzzle;        // Node only (uses node:fs)
-function validateGrid(grid: number[][]): void;
 ```
 
 - `parseSudokuImage` — parse JPEG bytes. Accepts a `Buffer` too. This is the
@@ -116,10 +118,6 @@ function validateGrid(grid: number[][]): void;
   image's EXIF `Orientation` before grid detection, so a photo stored in its
   sensor orientation is read in its display orientation.
 - `parseSudokuFile` — read the file at `path` and parse it. Node only.
-- `validateGrid` — rows, columns and 3x3 blocks must not repeat a digit
-  (0 = empty is ignored); a malformed 9x9 shape or a value outside 0..9 is
-  rejected too. Called by `parseSudokuImage` on the recognized grid, and
-  exported for hand-built grids.
 
 The stage functions are exported from the package root (`preprocessImage`,
 `detectGrid`, `extractCells`, `recognizeDigits`) for calibration work; each
@@ -133,6 +131,9 @@ interface SudokuPuzzle {
   grid: number[][];        // 9 rows x 9 columns, 0 = empty cell
   clues: number;           // number of non-zero givens
   unrecognized: number;    // cells with ink that no template matched
+  recognitions: CellRecognition[];  // the 81 per-cell reads behind `grid`,
+                                    // row-major: digit, score, margin,
+                                    // runnerUp, componentArea
 }
 ```
 
@@ -147,16 +148,19 @@ Every failure throws `SudokuParseError` (exported), with a stable `code`:
 |------|---------|
 | `IMAGE_DECODE_FAILED` | bytes are not a decodable JPEG |
 | `GRID_NOT_FOUND` | no 9x9 grid in the image (or no chain of 10 line positions fits the ink) |
-| `INVALID_GRID` | recognized givens repeat in a row, column or 3x3 block |
 
-The parser throws on *structural* failure — it cannot find a grid, or the givens
-it read contradict themselves. A weak digit match does **not** throw: the cell
-is reported as empty (0) and counted in `puzzle.unrecognized`, so the caller
-decides how much of a half-read scan it wants to accept. The score and margin
-floors in `RecognizeParams` are calibrated against the acceptance set (the
-three calibration samples plus two skewed, glare-lit phone photos); a match
-below them keeps its `score`, `margin` and `runnerUp` in `recognitions`, so
-confidence is inspectable per cell rather than buried in an exception.
+The parser throws only when the image itself cannot be read: no decodable
+bytes, no grid. Everything a photo can get *wrong* is returned as data, not
+an exception — a weak digit match reads as empty (0) and is counted in
+`puzzle.unrecognized`, and a repeated digit in a row, column or 3x3 block is
+returned as-is, because one bad cell must not throw away the other 80. The
+score and margin floors in `RecognizeParams` are calibrated against the
+acceptance set (the three calibration samples plus three skewed, glare-lit
+phone photos); a match below them keeps its `score`, `margin` and `runnerUp`
+in `recognitions`, so confidence is inspectable per cell — a caller can flag
+the reads it is not sure about (a near-tie between two digits, a score near
+the floor) and have the user confirm or correct them, instead of taking the
+grid at face value or rejecting the photo.
 
 ```js
 import { parseSudokuFile, SudokuParseError } from 'sudoku-image-recognition';
@@ -244,8 +248,14 @@ try {
    the acceptance set is a glare-fused blob that is half an `8` and half a `6`
    (0.346 over 0.344). A wrong readonly clue is the worst failure mode for a
    puzzle; an empty cell the user is told to check is not.
-6. **Validation** — the recognized givens are checked for duplicates in every
-   row, column and 3x3 block.
+6. **Confidence, not validation** — every cell's winning `score`, its `margin`
+   over the runner-up digit and the runner-up itself are returned in
+   `recognitions`, so the caller can flag the reads it is not sure about. The
+   package deliberately does **not** check whether the givens repeat in a row,
+   column or 3x3 block: sudoku validity is the app's concern, not the
+   recognizer's, and a duplicate in a scan is almost certainly one misread
+   cell — `recognitions` shows which read is the weak one, and rejecting the
+   whole photo over it would throw away the other 80.
 
 Templates are **embedded as base64 bitmaps** in the built package (36 = 9
 digits x 4 fonts: Liberation Serif, Liberation Sans, Noto Sans, Liberation
@@ -285,11 +295,12 @@ changing code. See `DEFAULT_*_PARAMS` exported from `src/preprocess.ts`,
 ```
 npm run build      # tsc -> dist/
 npm run typecheck  # tsc --noEmit, includes tests
-npm test           # vitest (9 test files, 84 tests)
+npm test           # vitest (9 test files, 81 tests)
 ```
 
 The `test/*.test.ts` suite asserts the exact grids read off **all three** sample
-images, the three error codes plus `unrecognized` counting, template integrity,
+images, the parse error codes plus `unrecognized` counting and the per-cell
+`recognitions`, template integrity,
 the lattice fit and box geometry, the component filter rules (glyph kept,
 flush-printed glyph kept, thin printed `1`/`7` kept, bleed bars/rings/specks
 rejected), the synthetic cell cases (line-only grids, each embedded template

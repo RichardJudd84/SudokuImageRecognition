@@ -7,8 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { parseSudokuImage, type SudokuPuzzle } from './parse.js';
 
-export { SudokuParseError, validateGrid, parseSudokuImage } from './parse.js';
-export type { SudokuPuzzle, SudokuParseErrorCode } from './parse.js';
+export { SudokuParseError, parseSudokuImage } from './parse.js';
+export type { SudokuPuzzle, SudokuParseErrorCode, CellRecognition } from './parse.js';
 
 /** Parse a JPEG file on disk. */
 export function parseSudokuFile(path: string): SudokuPuzzle {

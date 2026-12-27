@@ -1,6 +1,6 @@
 {
   "name": "sudoku-image-recognition",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Recognizes a Sudoku puzzle from a JPEG and returns it as a structured 9x9 grid; throws SudokuParseError on failure. Pure JavaScript, no WASM, no network.",
   "license": "MIT",
   "type": "module",
