@@ -47,7 +47,7 @@ const { pathToFileURL } = require('node:url');
   }
 
   // 3. Real samples.
-  for (const n of ['sample-1.jpg', 'sample-2.jpg', 'sample-3.jpg', 'test/fixtures/blank.jpg']) {
+  for (const n of ['test/fixtures/sample-1.jpg', 'test/fixtures/sample-2.jpg', 'test/fixtures/sample-3.jpg', 'test/fixtures/blank.jpg']) {
     const bytes = new Uint8Array(fs.readFileSync(n));
     console.log(n, m.exifOrientation(bytes));
   }

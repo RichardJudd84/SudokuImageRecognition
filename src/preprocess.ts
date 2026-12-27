@@ -36,7 +36,6 @@ export interface PreprocessParams {
  * 0.005 leaves 0.033), and no empty cell produces a component at all. Neighbour
  * pairs `25 C 12` and `25 C 13` are also exact, with less headroom; blocks
  * 27..37 lose one clue on sample-1.jpg, and 21 leaks 2 spurious components.
- * Sweep harness: `test/region2.dev.mjs` and `test/region.dev.mjs`.
  */
 export const DEFAULT_PREPROCESS_PARAMS: PreprocessParams = {
   blurKernel: 3,

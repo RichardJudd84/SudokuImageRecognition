@@ -317,11 +317,7 @@ code and are not part of `npm test`; they print ASCII renders and distributions:
 | `test/oracle.dev.cjs` | extracts the OpenCV-era sources from git HEAD into `oracle/` and builds them to `oracle/dist` — the reference the parity harnesses run against |
 | `test/bleed.dev.mjs` | component-filter gap: accepted areas / densities / spans per sample, and the edge-touching components rejected by `lineSpanFrac` / `minFillDensity` |
 | `test/anchors.dev.mjs` | prints the numbers the test suite asserts (per-cell clue/empty ink, accepted areas, winning digit and runner-up) |
-| `test/exifdump.dev.cjs` | dumps the EXIF `Orientation` tag of each sample |
 | `test/exif.dev.cjs` | runs the pipeline on a rotated sensor plane: what a `Orientation 6` photo reads as before and after orientation |
-| `test/adaptmodel.dev.mjs`, `test/adaptprobe.dev.mjs` | recovered OpenCV's gaussian-weighted `adaptiveThreshold` taps, and probed the plain window mean used here |
-| `test/calib.dev.mjs`, `test/calib2.dev.mjs`, `test/region.dev.mjs`, `test/region2.dev.mjs`, `test/landscape.dev.mjs`, `test/diag.dev.mjs` | calibration spikes: parameter sweeps, cell-region probes, landscape scan, per-stage diagnostics |
-| `test/strip.dev.cjs`, `test/tail.dev.cjs`, `test/trim.dev.cjs` | byte-level inspection of the JPEG fixtures |
 
 ## License
 
