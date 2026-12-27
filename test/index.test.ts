@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { parseSudokuFile, parseSudokuImage, validateGrid } from '../src/index.js';
 import { SudokuParseError } from '../src/errors.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
-const JPEG2_PATH = fileURLToPath(new URL('../sudokuTest2.jpeg', import.meta.url));
-const JPEG3_PATH = fileURLToPath(new URL('../sudokuTest3.jpeg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
+const JPEG2_PATH = fileURLToPath(new URL('fixtures/sample-2.jpg', import.meta.url));
+const JPEG3_PATH = fileURLToPath(new URL('fixtures/sample-3.jpg', import.meta.url));
 const BLANK_PATH = fileURLToPath(new URL('fixtures/blank.jpg', import.meta.url));
 
-/** The 30 printed clues of sudokuTest.jpg (Stage 5 checkpoint). */
+/** The 30 printed clues of sample-1.jpg (Stage 5 checkpoint). */
 const GT = [
   [1, 8, 0, 0, 6, 2, 0, 0, 7],
   [0, 0, 2, 0, 0, 0, 0, 0, 3],
@@ -23,9 +23,9 @@ const GT = [
 ];
 
 /**
- * The 26 printed clues of sudokuTest2.jpeg - a printed book page, read cell by
+ * The 26 printed clues of sample-2.jpg - a printed book page, read cell by
  * cell (no row, column or 3x3 box contains a duplicate). Smaller, lighter glyphs
- * than sudokuTest.jpg, and one digit (r7c8) printed flush against the grid line.
+ * than sample-1.jpg, and one digit (r7c8) printed flush against the grid line.
  */
 const GT2 = [
   [2, 0, 0, 6, 0, 7, 0, 0, 4],
@@ -40,7 +40,7 @@ const GT2 = [
 ];
 
 /**
- * The 36 printed clues of sudokuTest3.jpeg - a book page photographed at
+ * The 36 printed clues of sample-3.jpg - a book page photographed at
  * 1448x2573, read cell by cell (no row, column or 3x3 box contains a duplicate).
  * The smallest print of the three samples: digits are 19-21 px tall in
  * 46-48 px boxes.
@@ -62,7 +62,7 @@ const set = (grid: number[][], row: number, col: number, v: number): void => {
   grid[row]![col] = v;
 };
 
-describe('parseSudokuFile(sudokuTest.jpg)', () => {
+describe('parseSudokuFile(sample-1.jpg)', () => {
   const puzzle = parseSudokuFile(JPEG_PATH);
 
   it('reads the 30 printed clues and 51 empty cells exactly', () => {
@@ -80,12 +80,12 @@ describe('parseSudokuFile(sudokuTest.jpg)', () => {
   });
 });
 
-describe('parseSudokuFile(sudokuTest2.jpeg)', () => {
+describe('parseSudokuFile(sample-2.jpg)', () => {
   const puzzle = parseSudokuFile(JPEG2_PATH);
 
   it('reads the 26 printed clues and 55 empty cells exactly', () => {
     // Stage 9 anchor: a printed book page with lighter, smaller glyphs than
-    // sudokuTest.jpg, including r7c8, a digit printed flush against the grid
+    // sample-1.jpg, including r7c8, a digit printed flush against the grid
     // line, and r3c2, a `5` that binary ink metrics classify as `6`.
     expect(puzzle.grid).toEqual(GT2);
     expect(puzzle.clues).toBe(26);
@@ -99,7 +99,7 @@ describe('parseSudokuFile(sudokuTest2.jpeg)', () => {
   });
 });
 
-describe('parseSudokuFile(sudokuTest3.jpeg)', () => {
+describe('parseSudokuFile(sample-3.jpg)', () => {
   const puzzle = parseSudokuFile(JPEG3_PATH);
 
   it('reads the 36 printed clues and 45 empty cells exactly', () => {

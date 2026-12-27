@@ -13,7 +13,7 @@ const params = argv.length
   ? { blurKernel: Number(argv[0]), adaptBlockSize: Number(argv[1]), adaptC: Number(argv[2]) }
   : undefined;
 
-const JPEG = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 const bytes = readFileSync(JPEG);
 
 const { width, height, gray, ink } = preprocessImage(bytes, params);

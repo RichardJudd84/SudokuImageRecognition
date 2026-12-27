@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { preprocessImage } from '../src/preprocess.js';
 import { countNonZero } from '../src/img.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 const W = 481;
 const H = 640;
 const N = W * H;
 
-describe('preprocessImage(sudokuTest.jpg)', () => {
+describe('preprocessImage(sample-1.jpg)', () => {
   const bytes = readFileSync(JPEG_PATH);
   const pp = preprocessImage(bytes);
 

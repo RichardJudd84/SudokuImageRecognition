@@ -1,8 +1,8 @@
 // Stage 5+9 dev/calibration tool (digit recognition). NOT run by vitest.
 //   npm run build
-//   node test/recognize.dev.mjs                                   # sudokuTest.jpg, defaults
-//   node test/recognize.dev.mjs sudokuTest2.jpeg                  # other sample
-//   node test/recognize.dev.mjs sudokuTest2.jpeg 0.85 0.28 60 40 0.55 0.005 6   # all params
+//   node test/recognize.dev.mjs                                   # test/fixtures/sample-1.jpg, defaults
+//   node test/recognize.dev.mjs test/fixtures/sample-2.jpg        # other sample
+//   node test/recognize.dev.mjs test/fixtures/sample-2.jpg 0.85 0.28 60 40 0.55 0.005 6   # all params
 //
 // Runs the real recognizeDigits with minScore/minMargin = 0 so every cell is
 // scored (nothing throws), then reports the outcome against that sample's ground
@@ -13,7 +13,7 @@
 // the line positions, so a digit visually straddling a line belongs to the box
 // whose interior contains its component.
 const GT = {
-  'sudokuTest.jpg': [
+  'sample-1.jpg': [
     [1, 8, 0, 0, 6, 2, 0, 0, 7],
     [0, 0, 2, 0, 0, 0, 0, 0, 3],
     [4, 5, 6, 0, 9, 0, 8, 0, 0],
@@ -24,7 +24,7 @@ const GT = {
     [2, 0, 0, 0, 0, 4, 0, 0, 5],
     [0, 3, 0, 0, 0, 7, 6, 0, 0],
   ],
-  'sudokuTest2.jpeg': [
+  'sample-2.jpg': [
     [2, 0, 0, 6, 0, 7, 0, 0, 4],
     [0, 9, 6, 0, 0, 0, 2, 3, 0],
     [0, 0, 0, 0, 9, 0, 0, 0, 0],
@@ -35,7 +35,7 @@ const GT = {
     [7, 0, 9, 0, 0, 0, 4, 0, 3],
     [0, 0, 0, 4, 0, 1, 0, 0, 0],
   ],
-  'sudokuTest3.jpeg': [
+  'sample-3.jpg': [
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
     [9, 8, 0, 2, 0, 7, 0, 4, 5],
     [0, 2, 0, 8, 6, 3, 0, 7, 0],
@@ -46,11 +46,11 @@ const GT = {
     [2, 6, 0, 7, 0, 1, 0, 3, 4],
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
   ],
-  // Phone photos (skew, uneven light, glare). sdk_fail_1 r4c6 is a 6 fused
+  // Phone photos (skew, uneven light, glare). sample-4 r4c6 is a 6 fused
   // with a glare slash; with the gates off (this tool's default) it scores
   // ~0.35 and reads as a wrong digit - that is the cell the shipped
   // minScore/minMargin gates deliberately turn into empty + unrecognized.
-  'sdk_fail_1.jpeg': [
+  'sample-4.jpg': [
     [7, 1, 0, 4, 0, 0, 0, 0, 0],
     [0, 4, 0, 6, 0, 0, 0, 1, 5],
     [0, 0, 3, 0, 5, 0, 8, 0, 0],
@@ -61,7 +61,7 @@ const GT = {
     [1, 7, 0, 0, 0, 8, 0, 2, 0],
     [0, 0, 0, 0, 0, 2, 0, 6, 4],
   ],
-  'sdk_fail_2.jpeg': [
+  'sample-5.jpg': [
     [0, 0, 9, 0, 2, 0, 0, 6, 0],
     [4, 0, 0, 0, 7, 0, 8, 0, 0],
     [0, 6, 0, 0, 0, 0, 7, 0, 5],
@@ -76,7 +76,7 @@ const GT = {
   // 57-59 ink px (r0c0, r6c4, r8c7) - just under the old 60 area floor - while
   // the `1` at r3c6 measures 62 and was always read. Ground truth read cell by
   // cell from source-resolution crops (no row/col/box duplicate).
-  'sdk_fail_27-12-2026.jpeg': [
+  'sample-6.jpg': [
     [1, 8, 0, 0, 0, 0, 5, 0, 2],
     [0, 5, 0, 0, 6, 0, 4, 0, 7],
     [0, 0, 0, 3, 8, 0, 6, 9, 0],
@@ -97,7 +97,7 @@ import { extractCells, DEFAULT_CELL_PARAMS } from '../dist/cells.js';
 import { recognizeDigits, DEFAULT_RECOGNIZE_PARAMS } from '../dist/recognize.js';
 
 const argv = process.argv.slice(2);
-const fileArg = argv[0] && /\.(jpg|jpeg|png)$/i.test(argv[0]) ? argv[0] : 'sudokuTest.jpg';
+const fileArg = argv[0] && /\.(jpg|jpeg|png)$/i.test(argv[0]) ? argv[0] : 'test/fixtures/sample-1.jpg';
 if (fileArg && !GT[basename(fileArg)]) {
   console.error(`no ground truth for ${basename(fileArg)} - add it to GT in test/recognize.dev.mjs`);
   process.exit(1);

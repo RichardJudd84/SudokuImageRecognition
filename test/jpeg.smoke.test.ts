@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { decodeJpeg, type DecodedJpeg } from '../src/jpeg.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 
 /** Read the pixel at (x, y) from a decoded RGB buffer. */
 function refPixel(d: DecodedJpeg, x: number, y: number): { r: number; g: number; b: number } {
@@ -20,7 +20,7 @@ const REFERENCE: { x: number; y: number; rgb: [number, number, number] }[] = [
 
 const TOLERANCE = 4;
 
-describe('decodeJpeg(sudokuTest.jpg)', () => {
+describe('decodeJpeg(sample-1.jpg)', () => {
   const bytes = readFileSync(JPEG_PATH);
   const dec = decodeJpeg(bytes);
 

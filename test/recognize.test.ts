@@ -14,13 +14,13 @@ import {
 import { digitTemplates, templateToBytes, TEMPLATE_HEIGHT, type DigitTemplate } from '../src/templates.js';
 import { planeFromBytes } from '../src/img.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
-const JPEG2_PATH = fileURLToPath(new URL('../sudokuTest2.jpeg', import.meta.url));
-const JPEG3_PATH = fileURLToPath(new URL('../sudokuTest3.jpeg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
+const JPEG2_PATH = fileURLToPath(new URL('fixtures/sample-2.jpg', import.meta.url));
+const JPEG3_PATH = fileURLToPath(new URL('fixtures/sample-3.jpg', import.meta.url));
 const S = DEFAULT_GRID_PARAMS.outputSize; // 441
 
 /**
- * The 30 printed clues of sudokuTest.jpg, read cell by cell from the box
+ * The 30 printed clues of sample-1.jpg, read cell by cell from the box
  * renders (no row, column or 3x3 box contains a duplicate). The boxes are
  * inset from the line centres, so a digit visually straddling a line belongs
  * to the box whose interior contains its component.
@@ -37,7 +37,7 @@ const GT = [
   [0, 3, 0, 0, 0, 7, 6, 0, 0],
 ];
 
-describe('recognizeDigits(sudokuTest.jpg)', () => {
+describe('recognizeDigits(sample-1.jpg)', () => {
   const pre = preprocessImage(readFileSync(JPEG_PATH));
   const grid = detectGrid(pre);
   const cells = extractCells(grid);
@@ -116,7 +116,7 @@ describe('recognizeDigits(sudokuTest.jpg)', () => {
   });
 });
 
-describe('recognizeDigits(sudokuTest2.jpeg)', () => {
+describe('recognizeDigits(sample-2.jpg)', () => {
   // A printed book page: the 26 clues read cell by cell, no duplicate in any
   // row, column or 3x3 box.
   const GT2 = [
@@ -182,7 +182,7 @@ describe('recognizeDigits(sudokuTest2.jpeg)', () => {
   });
 });
 
-describe('recognizeDigits(sudokuTest3.jpeg)', () => {
+describe('recognizeDigits(sample-3.jpg)', () => {
   // A book page (page 60) photographed at 1448x2573: the print is small - digits
   // are 19-21 px tall inside 46-48 px boxes, so their dilated strokes measure only
   // 71-152 ink px, the tightest print measured on any sample. The 36 clues read
@@ -235,7 +235,7 @@ describe('recognizeDigits(sudokuTest3.jpeg)', () => {
   it('keeps the thinnest printed strokes (`1` at r7c5, `7` at r1c5)', () => {
     // Measured at the shipped threshold: the `1` at r7c5 is 71 ink px - the
     // smallest printed glyph on the three clean samples (the acceptance photo
-    // sdk_fail_27-12-2026.jpeg has thinner `1`s down to 57 px). The `7` at
+    // sample-6.jpg has thinner `1`s down to 57 px). The `7` at
     // r1c5 is 91 ink px, its box holding several rejected line fragments.
     const one = res.recognitions[7 * 9 + 5]!;
     expect(one.digit).toBe(1);
@@ -289,8 +289,8 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
    * ~47 ink px in the cell, below the area floor, while a printed one has 71-410
    * px. Scale 0.45 of the template height = 36 px, i.e. 0.81 of the detected cell
    * box height (44 px), the tallest digit/box ratio measured on the samples
-   * (sudokuTest.jpg digits are 33 px tall in a 41-45 px box, sudokuTest2.jpeg
-   * 25-30 in 44-50, sudokuTest3.jpeg 19-21 in 46-48): above 0.85 of a box
+   * (sample-1.jpg digits are 33 px tall in a 41-45 px box, sample-2.jpg
+   * 25-30 in 44-50, sample-3.jpg 19-21 in 46-48): above 0.85 of a box
    * dimension the component is grid line geometry by `lineSpanFrac` and is rejected.
    */
   function stampTemplate(mask: Uint8Array, t: DigitTemplate, row: number, col: number): void {
@@ -435,7 +435,7 @@ describe('pickDigit (component filter rules)', () => {
     density: area / (width * height),
   });
 
-  it('keeps an inset glyph (measured r3c2 of sudokuTest2.jpeg)', () => {
+  it('keeps an inset glyph (measured r3c2 of sample-2.jpg)', () => {
     const glyph = mk(13, 11, 18, 27, 272); // density 0.56, no edge touched
     expect(pickDigit([glyph], P)).toBe(glyph);
   });
@@ -447,7 +447,7 @@ describe('pickDigit (component filter rules)', () => {
     expect(pickDigit([glyph], P)?.area).toBe(304);
   });
 
-  it('keeps thin printed glyphs (measured 1s and 7s of sudokuTest3.jpeg)', () => {
+  it('keeps thin printed glyphs (measured 1s and 7s of sample-3.jpg)', () => {
     // The book-page glyphs are light: the `1` at r7c5 is 8x21 with 71 ink px
     // and the `7` at r1c5 is 13x20 with 91 ink px. Both are inset in the box,
     // span 0.42-0.50 of a box dimension and are at least 7 px thick, so the
@@ -459,7 +459,7 @@ describe('pickDigit (component filter rules)', () => {
     expect(pickDigit([seven], P)?.area).toBe(91);
   });
 
-  it('keeps a thin `1` glyph with 57-59 ink px (sdk_fail_27-12-2026)', () => {
+  it('keeps a thin `1` glyph with 57-59 ink px (sample-6)', () => {
     // The three thin `1`s the 60 px floor used to delete: a 7x18 bbox with 59
     // ink px is above the 50 px area floor and 7 px thick, so minStrokeWidth
     // (6) keeps it. This is the glyph class the stroke floor was added for.
@@ -468,7 +468,7 @@ describe('pickDigit (component filter rules)', () => {
   });
 
   it('rejects a thin grid-line fragment above the area floor (minStrokeWidth)', () => {
-    // A 23x5 line-fragment bar (measured: sdk_fail_2.jpeg r1c1, sitting between
+    // A 23x5 line-fragment bar (measured: sample-5.jpg r1c1, sitting between
     // two genuine `1`s) with 58 ink px - above the 50 px area floor, not
     // spanning, not edge-touching, density 0.50 - is rejected by minStrokeWidth
     // (bbox min dimension 5 < 6). Area alone cannot exclude it: it sits right

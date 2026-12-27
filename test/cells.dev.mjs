@@ -1,9 +1,9 @@
 // Manual calibration tool for cell extraction. NOT run by vitest (only
 // `*.test.ts` files are). Build first, then run:
 //   npm run build
-//   node test/cells.dev.mjs                                   # defaults, sudokuTest.jpg
-//   node test/cells.dev.mjs sudokuTest2.jpeg
-//   node test/cells.dev.mjs sudokuTest2.jpeg 1 3 0.25 6       # cellInset lineWindow lineCoverageFrac refineWindow
+//   node test/cells.dev.mjs                                   # defaults, test/fixtures/sample-1.jpg
+//   node test/cells.dev.mjs test/fixtures/sample-2.jpg
+//   node test/cells.dev.mjs test/fixtures/sample-2.jpg 1 3 0.25 6       # cellInset lineWindow lineCoverageFrac refineWindow
 //
 // Reports the fitted lattice positions, box sizes, ink counts per cell and an
 // ASCII map of ink density, so the lattice fit and the inset can be eyeballed.
@@ -15,7 +15,7 @@ import { cv } from '../oracle/dist/cv.js'; // the OpenCV-era build (test/oracle.
 import { extractCells, DEFAULT_CELL_PARAMS } from '../dist/cells.js';
 
 const argv = process.argv.slice(2);
-const image = argv[0] && !argv[0].startsWith('.') ? argv[0] : 'sudokuTest.jpg';
+const image = argv[0] && !argv[0].startsWith('.') ? argv[0] : 'test/fixtures/sample-1.jpg';
 const rest = argv[0] && !argv[0].startsWith('.') ? argv.slice(1) : argv;
 const params = rest.length
   ? {
@@ -29,7 +29,7 @@ const params = rest.length
     }
   : DEFAULT_CELL_PARAMS;
 
-const JPEG = fileURLToPath(new URL('../' + image, import.meta.url));
+const JPEG = fileURLToPath(new URL('fixtures/' + image, import.meta.url));
 const bytes = readFileSync(JPEG);
 const pre = preprocessImage(bytes);
 const grid = detectGrid(pre);

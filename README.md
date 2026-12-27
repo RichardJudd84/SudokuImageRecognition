@@ -24,7 +24,7 @@ const { parseSudokuImage } = await import('sudoku-image-recognition/browser');
 const puzzle = parseSudokuImage(new Uint8Array(await file.arrayBuffer()));
 ```
 
-For the sample puzzle in this repo (`sudokuTest.jpg`, a newspaper photo):
+For the sample puzzle in this repo (`test/fixtures/sample-1.jpg`, a newspaper photo):
 
 ```
 1 8 0 0 6 2 0 0 7
@@ -38,7 +38,7 @@ For the sample puzzle in this repo (`sudokuTest.jpg`, a newspaper photo):
 0 3 0 0 0 7 6 0 0
 ```
 
-A second repo sample (`sudokuTest2.jpeg`, a page from a printed book, thinner
+A second repo sample (`test/fixtures/sample-2.jpg`, a page from a printed book, thinner
 typewriter-style digits) parses to:
 
 ```
@@ -53,7 +53,7 @@ typewriter-style digits) parses to:
 0 0 0 4 0 1 0 0 0
 ```
 
-A third repo sample (`sudokuTest3.jpeg`, a book page photographed at 1448x2573
+A third repo sample (`test/fixtures/sample-3.jpg`, a book page photographed at 1448x2573
 with small, light digits — 19-21 px tall in 46-48 px boxes) parses to:
 
 ```
@@ -68,11 +68,11 @@ with small, light digits — 19-21 px tall in 46-48 px boxes) parses to:
 0 0 0 0 0 0 0 0 0
 ```
 
-Two phone-photo samples (`sdk_fail_1.jpeg`, `sdk_fail_2.jpeg`) round out the
+Two phone-photo samples (`test/fixtures/sample-4.jpg`, `test/fixtures/sample-5.jpg`) round out the
 acceptance set: a skewed, unevenly lit puzzle printed on a patterned cover, and
 a curved page whose row spacing drifts 43→52 px across the square. They drive
 the grid-detection kernel fallback, the non-uniform chain fit, and the
-confidence gates: sdk_fail_2 parses to its exact 24-clue grid, and sdk_fail_1
+confidence gates: sample-5 parses to its exact 24-clue grid, and sample-4
 reads 23 of 24 clues — its 24th (r4c6, a `6` fused with a glare slash) is
 reported empty + `unrecognized` rather than as a wrong digit.
 
@@ -93,9 +93,9 @@ Measured in a fresh Node process (one parse, desktop CPU; timings from
 
 | sample | pixels | preprocess + grid + cells | digit matching | total |
 |--------|--------|---------------------------|----------------|-------|
-| `sudokuTest.jpg` | 481x640 | 256 ms | 42 ms | ~300 ms |
-| `sudokuTest2.jpeg` | 1500x2000 | 875 ms | 41 ms | ~920 ms |
-| `sudokuTest3.jpeg` | 1448x2573 | 1196 ms | 66 ms | ~1260 ms |
+| `sample-1.jpg` | 481x640 | 256 ms | 42 ms | ~300 ms |
+| `sample-2.jpg` | 1500x2000 | 875 ms | 41 ms | ~920 ms |
+| `sample-3.jpg` | 1448x2573 | 1196 ms | 66 ms | ~1260 ms |
 
 Digit matching is 3-5 % of the total; the cost is the full-image work (decode,
 blur, threshold, warp, connected components), so it scales with the decoded
@@ -194,9 +194,9 @@ try {
    the band — a real line runs the square's width in one piece, a row of
    aligned digits or a caption band does not), with consecutive gaps required
    to differ by at most `gapTol` px so spacing jumps cannot be assembled into a
-   chain. A uniform-lattice fit cannot handle a curved page (sdk_fail_2.jpeg
+   chain. A uniform-lattice fit cannot handle a curved page (sample-5.jpg
    drifts its row spacing 43→52 px across the square) or a component inflated
-   by fused decoration (sdk_fail_1.jpeg), both of which the DP handles; the
+   by fused decoration (sample-4.jpg), both of which the DP handles; the
    straightness and gap-regularity signals keep it off digit stacks and
    captions that merely look like lines in coverage. Each of the 81 cell boxes
    is then clipped geometrically between adjacent positions, inset 1 px. Cell
@@ -212,10 +212,10 @@ try {
    survivor means the cell is empty. 8-connectivity is the default:
    a sparse ink mask can break a thin glyph stroke into 4-connected fragments
    that the area floor then drops or the largest-fragment rule splits (measured:
-   sdk_fail_1.jpeg r2c2 `3`, its two bowls split 61/78 px under 4-conn and read
+   sample-4.jpg r2c2 `3`, its two bowls split 61/78 px under 4-conn and read
    as `4`; 8-conn rejoins them into one component that reads `3`). Measured on
    the samples (`test/bleed.dev.mjs`): accepted glyphs carry 57-415 ink px and
-   span 0.42-0.81 of a box dimension (the thinnest are sdk_fail_27-12-2026's
+   span 0.42-0.81 of a box dimension (the thinnest are sample-6's
    printed `1`s, 57-59 px); the area floor (50 px) is a **noise gate** for
    sub-floor specks (1-26 px), while the grid-line bleed inside empty boxes
    reaches 359 px and is killed by the span and density rules (accepted glyphs
@@ -264,11 +264,11 @@ changing code. See `DEFAULT_*_PARAMS` exported from `src/preprocess.ts`,
 - **JPEG only.** PNG / BMP are not decoded — `jpeg-js` decodes JPEG.
 - **Printed digits only**: the acceptance set is a low-contrast newspaper
   photo, two book pages, and two phone photos with page skew and glare
-  (sdk_fail_1/2.jpeg); the shipped preprocess params (`blurKernel` 3,
+  (sample-4/5.jpg); the shipped preprocess params (`blurKernel` 3,
   `adaptBlockSize` 23, `adaptC` 13) are calibrated for those. Handwriting is
   not supported (out of scope by design), and very skewed shots, small prints
   outside the 34-55 px cell range, and multi-puzzle pages are not supported.
-  A digit the glare destroys outright (sdk_fail_1.jpeg r4c6) reads as empty +
+  A digit the glare destroys outright (sample-4.jpg r4c6) reads as empty +
   `unrecognized` rather than as a wrong digit — the user fixes it by hand.
 - **EXIF orientation** is read from `APP1` and applied to the planes; a JPEG
   with no orientation tag is treated as upright. A photo rotated by more than a

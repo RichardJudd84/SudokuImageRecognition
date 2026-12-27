@@ -6,10 +6,10 @@ import { preprocessImage } from '../src/preprocess.js';
 import { countNonZero, planeFromBytes } from '../src/img.js';
 import { SudokuParseError } from '../src/errors.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 const OUT = DEFAULT_GRID_PARAMS.outputSize;
 
-describe('detectGrid(sudokuTest.jpg)', () => {
+describe('detectGrid(sample-1.jpg)', () => {
   const bytes = readFileSync(JPEG_PATH);
   const pre = preprocessImage(bytes);
   const out = detectGrid(pre);

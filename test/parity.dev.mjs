@@ -9,13 +9,13 @@
 // part that must be exact, and its border handling is what is being probed.
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { cv, matFromBytes } from '../oracle/dist/cv.js'; // the OpenCV-era build (test/oracle.dev.cjs)
 import { decodeJpeg } from '../dist/jpeg.js';
 import * as img from '../dist/img.js';
 
-const SAMPLE = process.argv[2] ?? 'sudokuTest.jpg';
-const PATH = fileURLToPath(new URL('../' + SAMPLE, import.meta.url));
+const SAMPLE = process.argv[2] ?? 'test/fixtures/sample-1.jpg';
+const PATH = resolve(process.cwd(), SAMPLE);
 const bytes = readFileSync(PATH);
 
 const planeOf = (mat) => ({ width: mat.cols, height: mat.rows, data: Uint8Array.from(mat.data) });
@@ -497,7 +497,7 @@ function count(p) {
 
 // ---------------------------------------------------------------- Stage 4 parity
 // The three cv calls the digit stage replaces, on a real printed glyph: the thin
-// `1` at r7c5 of sudokuTest.jpg. `resizeArea` vs INTER_AREA, the exact Euclidean
+// `1` at r7c5 of sample-1.jpg. `resizeArea` vs INTER_AREA, the exact Euclidean
 // distance transform vs DIST_L2 / DIST_MASK_PRECISE, and `nccNormed` vs
 // TM_CCOEFF_NORMED.
 

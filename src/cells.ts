@@ -6,7 +6,7 @@
 // 1. Dilate `squareInk` with a `dilateSize` square kernel. Photographed grids
 //    have dashed / broken lines (the ink mask breaks a line into 2-5 px
 //    segments), so raw longest-run thresholds only see a few of the 10 lines;
-//    a 3x3 dilation bridges those gaps (calibrated: on sudokuTest2.jpeg raw
+//    a 3x3 dilation bridges those gaps (calibrated: on sample-2.jpg raw
 //    top runs were 439,438,388...360 then <300, dilated 441,441,441,440,440).
 // 2. Coverage profile: ink pixels per row (horizontal lines) and per column
 //    (vertical lines). A grid line row covers a large fraction of the square
@@ -18,9 +18,9 @@
 //    with consecutive gaps allowed to differ by at most `gapTol`. A dynamic
 //    program (fitLines) walks the positions - not a uniform lattice - because
 //    photographed pages are not uniform: a curved page drifts its spacing
-//    across the square (sdk_fail_2.jpeg), and a cover title fused into the
+//    across the square (sample-5.jpg), and a cover title fused into the
 //    detected component parks uniform fits a row above the real grid
-//    (sdk_fail_1.jpeg). The run weighting and the gap tolerance are what keep
+//    (sample-4.jpg). The run weighting and the gap tolerance are what keep
 //    the fit off digit stacks and caption bands that out-score real lines on
 //    coverage alone.
 // 4. Exactly 10 ordered positions in each direction are required, else
@@ -33,7 +33,7 @@
 // both samples (inset 2,3,4): a glyph printed flush against a grid line gets
 // clipped, and its trimmed bbox then touches the box edge, so the edge
 // attaches again one pixel further in; inset 4 loses 9 of the 30 clues of
-// sudokuTest.jpg and 2 of sudokuTest2.jpeg (see PLAN.md, Stage 9).
+// sample-1.jpg and 2 of sample-2.jpg (see PLAN.md, Stage 9).
 //
 // NOTE (deviation from the originally planned formula): cell ink is NOT
 // `squareInk AND NOT(linesWarped)`. `linesWarped` is actually the dilated
@@ -57,7 +57,7 @@ export interface CellParams {
   /**
    * A lattice position must cover at least this fraction of the square side
    * (within `lineWindow`). Measured floor on the samples: 0.25 of the side
-   * (weakest line coverage on sudokuTest2.jpeg: ~1000 px in a +/-3 band).
+   * (weakest line coverage on sample-2.jpg: ~1000 px in a +/-3 band).
    */
   lineCoverageFrac: number;
   /** Cell spacing as a fraction of the square side, lower bound (1/13). */
@@ -67,11 +67,11 @@ export interface CellParams {
   /**
    * Max change between two consecutive gaps of a line chain, in px. A real
    * lattice changes its spacing smoothly (measured worst step +5 px on
-   * sdk_fail_1.jpeg's 34->39; the curved page of sdk_fail_2.jpeg drifts
+   * sample-4.jpg's 34->39; the curved page of sample-5.jpg drifts
    * +1..+3 per step), while
    * the chains that fool a pure-coverage fit jump discretely - the digit-stack
-   * columns of sdk_fail_2.jpeg go 33,33,51,47,... (+18) and the caption band
-   * under the grid of sdk_fail_1.jpeg ends with a +8 step. 5 keeps every true
+   * columns of sample-5.jpg go 33,33,51,47,... (+18) and the caption band
+   * under the grid of sample-4.jpg ends with a +8 step. 5 keeps every true
    * lattice of the five acceptance photos inside the constraint (the DP then
    * bends a line by a pixel or two rather than hop) and rejects both fakes.
    */
@@ -103,8 +103,8 @@ export interface CellBox {
  *
  * A cell is NOT classified empty here: every box keeps grid-line bleed (it is
  * inset 1 px from a ~2 px wide line), and the bleed of a busy page
- * (sudokuTest.jpg: 126-409 px per empty box, measured at the shipped
- * threshold) overlaps the ink of a light printed glyph (sudokuTest2.jpeg:
+ * (sample-1.jpg: 126-409 px per empty box, measured at the shipped
+ * threshold) overlaps the ink of a light printed glyph (sample-2.jpg:
  * 285-521 px per clue box), so no ink-count threshold separates them. Stage 4
  * separates them geometrically, by component shape, and reports the digit for
  * each box.
@@ -169,11 +169,11 @@ function runs(ink: Uint8Array, s: number, isRow: boolean): number[] {
  * positions exists.
  *
  * Why a DP and not a uniform lattice fit: photographed pages are not uniform.
- * A curved page (sdk_fail_2.jpeg) drifts its line spacing from ~43 to ~52 px
+ * A curved page (sample-5.jpg) drifts its line spacing from ~43 to ~52 px
  * across the square, so no single (spacing, offset) pairs with all 10 lines;
  * the best uniform fit stopped at 421 and clipped the bottom border at 435,
  * shifting every row up by one. A cover title fused into the detected
- * component (sdk_fail_1.jpeg) parks high-scoring uniform lattices on the
+ * component (sample-4.jpg) parks high-scoring uniform lattices on the
  * title plateau one row above the real grid. The DP considers every non-
  * uniform chain, so both the curved spacing drift and the inflated component
  * fall out for free.
@@ -182,14 +182,14 @@ function runs(ink: Uint8Array, s: number, isRow: boolean): number[] {
  * coverage alone. (1) Straightness: a position scores `band * (1 + run / s)`,
  * where `run` is the longest unbroken ink run inside its +/-`lineWindow`
  * band - a real grid line runs the width of the square in one piece (after
- * dilation), while a row of aligned clue digits (sdk_fail_2.jpeg's digit
- * stacks at x 33/66/99) or a caption band (sdk_fail_1.jpeg, y 429) is many
+ * dilation), while a row of aligned clue digits (sample-5.jpg's digit
+ * stacks at x 33/66/99) or a caption band (sample-4.jpg, y 429) is many
  * short runs at similar total coverage. (2) Gap regularity: the previous-gap
  * dimension plus `gapTol` rejects chains whose spacing jumps between steps -
  * digit stacks (33,33,51,...) and the caption band (+8 step) cannot be
  * assembled into a smooth chain, while a real lattice's smooth drift always
  * can. Measured on the five acceptance photos: both signals are necessary
- * (coverage alone mis-fits both sdk_fail photos) and together they are
+ * (coverage alone mis-fits both sample photos) and together they are
  * sufficient without touching the three calibrated samples.
  */
 function fitLines(

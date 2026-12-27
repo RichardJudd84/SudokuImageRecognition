@@ -7,10 +7,10 @@ import { extractCells, DEFAULT_CELL_PARAMS } from '../src/cells.js';
 import { planeFromBytes } from '../src/img.js';
 import { SudokuParseError } from '../src/errors.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 const S = DEFAULT_GRID_PARAMS.outputSize; // 441
 
-/** Ground truth of sudokuTest.jpg (0 = empty cell). */
+/** Ground truth of sample-1.jpg (0 = empty cell). */
 const CLUES = [
   [1, 8, 0, 0, 6, 2, 0, 0, 7],
   [0, 0, 2, 0, 0, 0, 0, 0, 3],
@@ -23,7 +23,7 @@ const CLUES = [
   [0, 3, 0, 0, 0, 7, 6, 0, 0],
 ];
 
-describe('extractCells(sudokuTest.jpg)', () => {
+describe('extractCells(sample-1.jpg)', () => {
   const bytes = readFileSync(JPEG_PATH);
   const pre = preprocessImage(bytes);
   const grid = detectGrid(pre);
@@ -79,8 +79,8 @@ describe('extractCells(sudokuTest.jpg)', () => {
   it('keeps line bleed in every box (ink-count cannot classify a cell)', () => {
     // Calibrated anchor (Stage 9, re-measured at the shipped threshold by
     // test/anchors.dev.mjs): boxes are inset 1 px from a ~2 px wide line, so no
-    // box is ink-free. On sudokuTest.jpg the 51 empty cells measure 126-409 px
-    // of bleed and the 30 clue cells 428-654 px; on sudokuTest2.jpeg the
+    // box is ink-free. On sample-1.jpg the 51 empty cells measure 126-409 px
+    // of bleed and the 30 clue cells 428-654 px; on sample-2.jpg the
     // lightest clue cell measures 285 px - inside the empty-cell range of
     // sample 1, so no single threshold separates the classes. Stage 4 separates
     // them geometrically, by component shape.

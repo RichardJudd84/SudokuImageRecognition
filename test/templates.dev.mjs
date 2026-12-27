@@ -20,7 +20,7 @@ const FONTS = [
   { id: 'liberation-serif', file: new URL('../assets/fonts/LiberationSerif-Regular.ttf', import.meta.url) },
   { id: 'liberation-sans', file: new URL('../assets/fonts/LiberationSans-Regular.ttf', import.meta.url) },
   { id: 'noto-sans', file: new URL('../assets/fonts/NotoSans-Regular.ttf', import.meta.url) },
-  // Courier-metric typewriter face: sudokuTest2.jpeg (a printed book page) is
+  // Courier-metric typewriter face: sample-2.jpg (a printed book page) is
   // set in this style, and the serif/sans sets alone score only 0.47-0.78 on it.
   { id: 'liberation-mono', file: new URL('../assets/fonts/LiberationMono-Regular.ttf', import.meta.url) },
 ];

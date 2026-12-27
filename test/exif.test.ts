@@ -8,7 +8,7 @@ import { detectGrid, DEFAULT_GRID_PARAMS } from '../src/grid.js';
 import { extractCells } from '../src/cells.js';
 import { recognizeDigits } from '../src/recognize.js';
 
-const JPEG_PATH = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG_PATH = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 
 /**
  * Builds the smallest JPEG that carries `Orientation` in APP1: SOI, an APP1
@@ -70,8 +70,8 @@ describe('exifOrientation', () => {
   it('reports the three sample photos as orientation 1', () => {
     // Calibrated baseline: every sample needs no rotation, so the shipped
     // preprocess parameters were tuned on unrotated planes.
-    for (const name of ['sudokuTest.jpg', 'sudokuTest2.jpeg', 'sudokuTest3.jpeg']) {
-      const path = fileURLToPath(new URL('../' + name, import.meta.url));
+    for (const name of ['sample-1.jpg', 'sample-2.jpg', 'sample-3.jpg']) {
+      const path = fileURLToPath(new URL('fixtures/' + name, import.meta.url));
       expect(exifOrientation(new Uint8Array(readFileSync(path))), name).toBe(1);
     }
     const blank = fileURLToPath(new URL('fixtures/blank.jpg', import.meta.url));

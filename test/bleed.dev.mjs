@@ -16,7 +16,7 @@ import { pickDigit, DEFAULT_RECOGNIZE_PARAMS } from '../dist/recognize.js';
 import { connectedComponents, planeFromBytes } from '../dist/img.js';
 
 const GT = {
-  'sudokuTest.jpg': [
+  'sample-1.jpg': [
     [1, 8, 0, 0, 6, 2, 0, 0, 7],
     [0, 0, 2, 0, 0, 0, 0, 0, 3],
     [4, 5, 6, 0, 9, 0, 8, 0, 0],
@@ -27,7 +27,7 @@ const GT = {
     [2, 0, 0, 0, 0, 4, 0, 0, 5],
     [0, 3, 0, 0, 0, 7, 6, 0, 0],
   ],
-  'sudokuTest2.jpeg': [
+  'sample-2.jpg': [
     [2, 0, 0, 6, 0, 7, 0, 0, 4],
     [0, 9, 6, 0, 0, 0, 2, 3, 0],
     [0, 0, 0, 0, 9, 0, 0, 0, 0],
@@ -38,7 +38,7 @@ const GT = {
     [7, 0, 9, 0, 0, 0, 4, 0, 3],
     [0, 0, 0, 4, 0, 1, 0, 0, 0],
   ],
-  'sudokuTest3.jpeg': [
+  'sample-3.jpg': [
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
     [9, 8, 0, 2, 0, 7, 0, 4, 5],
     [0, 2, 0, 8, 6, 3, 0, 7, 0],
@@ -56,7 +56,7 @@ const rng = (xs) => (xs.length ? `${Math.min(...xs)}..${Math.max(...xs)}` : 'non
 const pct = (x) => Math.round(x * 100);
 
 for (const name of Object.keys(GT)) {
-  const path = fileURLToPath(new URL('../' + name, import.meta.url));
+  const path = fileURLToPath(new URL('fixtures/' + name, import.meta.url));
   const pp = preprocessImage(new Uint8Array(readFileSync(path)));
   const grid = detectGrid(pp);
   const cells = extractCells(grid);

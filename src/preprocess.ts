@@ -35,7 +35,7 @@ export interface PreprocessParams {
  * 0.608 (minScore 0.55 leaves 0.058), the tightest lead is 0.038 (minMargin
  * 0.005 leaves 0.033), and no empty cell produces a component at all. Neighbour
  * pairs `25 C 12` and `25 C 13` are also exact, with less headroom; blocks
- * 27..37 lose one clue on sudokuTest.jpg, and 21 leaks 2 spurious components.
+ * 27..37 lose one clue on sample-1.jpg, and 21 leaks 2 spurious components.
  * Sweep harness: `test/region2.dev.mjs` and `test/region.dev.mjs`.
  */
 export const DEFAULT_PREPROCESS_PARAMS: PreprocessParams = {
@@ -51,7 +51,7 @@ export const DEFAULT_PREPROCESS_PARAMS: PreprocessParams = {
  * The float weights (0.299/0.587/0.114, rounded per pixel) matter, not just
  * the channel mix. OpenCV's `BGR2GRAY` multiplies fixed-point tables that
  * truncate, so it lands 1 below the rounded luma on 299 of the 307,840 pixels
- * of sudokuTest.jpg - and adaptive thresholding turns a 1-unit mean shift
+ * of sample-1.jpg - and adaptive thresholding turns a 1-unit mean shift
  * into an ink flip. The pipeline's grayscale is this rounded luma, so
  * everything downstream sees the same planes the calibrated parameters were
  * tuned against. The implementation lives in `img.grayLuma`; this is the

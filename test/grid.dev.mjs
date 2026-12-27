@@ -21,7 +21,7 @@ const params = argv.length
     }
   : { dilateKernel: 5, aspectMin: 0.8, aspectMax: 1.25, areaFracMin: 0.01, areaFracMax: 0.6, outputSize: 441 };
 
-const JPEG = fileURLToPath(new URL('../sudokuTest.jpg', import.meta.url));
+const JPEG = fileURLToPath(new URL('fixtures/sample-1.jpg', import.meta.url));
 const bytes = readFileSync(JPEG);
 
 const { width, height, gray, ink } = preprocessImage(bytes);

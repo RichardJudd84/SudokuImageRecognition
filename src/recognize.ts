@@ -3,8 +3,8 @@
 // Each cell box from Stage 3 contains the printed digit (if any) plus grid-line
 // bleed: the boxes are inset 1 px from the (~2 px wide) lines, so streaks of
 // the lines remain inside the box (10-420 ink px per box). Ink COUNT cannot
-// separate digits from that bleed (sudokuTest.jpg empty cells bleed 145-420 px,
-// sudokuTest2.jpeg clue cells are as light as 271 px), so selection is
+// separate digits from that bleed (sample-1.jpg empty cells bleed 145-420 px,
+// sample-2.jpg clue cells are as light as 271 px), so selection is
 // geometric: connected components in the raw box, rejecting noise (area <
 // `minComponentArea`), thin grid-line fragments (narrowest bbox dimension <
 // `minStrokeWidth`: the line-fragment bars are 1-5 px thick while every glyph -
@@ -14,9 +14,9 @@
 // bleed rings (touching a box edge AND filling less than `minFillDensity` of
 // their tight bbox - bleed is a sparse ring/segment, a glyph is a dense shape).
 // The largest survivor is the digit. Verified on all three samples: survivors in exactly the 30 clue
-// cells of sudokuTest.jpg, the 26 of sudokuTest2.jpeg and the 36 of
-// sudokuTest3.jpeg, none in the empty cells. The `minFillDensity` rule keeps
-// the glyph printed flush against a grid line (sudokuTest2.jpeg r7c8, 56 %
+// cells of sample-1.jpg, the 26 of sample-2.jpg and the 36 of
+// sample-3.jpg, none in the empty cells. The `minFillDensity` rule keeps
+// the glyph printed flush against a grid line (sample-2.jpg r7c8, 56 %
 // fill, inset 1-4 all measured) - a plain "touch any edge, reject" rule loses
 // it, and larger insets clip the glyph and lose clue cells on both samples.
 // See PLAN.md, Stages 5, 9 and 10.
@@ -35,7 +35,7 @@
 // what makes a narrow `1` glyph comparable with the (serif-widened) templates,
 // and the field compares shape *boundaries* rather than ink coverage, so a thin
 // typewriter stroke and a thick serif stroke of the same digit score together.
-// Matching binary ink masks (measured on sudokuTest2.jpeg r3c2, a printed `5`):
+// Matching binary ink masks (measured on sample-2.jpg r3c2, a printed `5`):
 // TM_CCOEFF_NORMED ranks `6` first (0.598 vs 0.558) and ink-overlap/IoU ranks
 // `6` first (0.763 vs 0.713, best over dilated/eroded template variants) -
 // coverage metrics reward filling area, and a fat `6` fills the `5`'s regions.
@@ -80,7 +80,7 @@ export interface RecognizeParams {
    * An edge-touching component that fills less than this fraction of its tight
    * bbox is grid-line bleed, not a glyph. Measured at the shipped threshold
    * (test/bleed.dev.mjs): every accepted printed glyph fills 34-64 % of its
-   * bbox (the glyph printed flush against a grid line, sudokuTest2.jpeg r7c8,
+   * bbox (the glyph printed flush against a grid line, sample-2.jpg r7c8,
    * fills 58 %), and the edge-attached bleed that `lineSpanFrac` does not catch
    * fills 6-31 % (4 such components on the three samples). This rule is the "a
    * digit does not touch the edge" rule kept for the flush-printed case: the
@@ -92,9 +92,9 @@ export interface RecognizeParams {
   /**
    * Components with less ink than this are noise. Measured at the shipped
    * threshold: the smallest printed glyph is a thin `1` with 57 ink px
-   * (sdk_fail_27-12-2026.jpeg r6c4; the other two thin `1`s in that photo
+   * (sample-6.jpg r6c4; the other two thin `1`s in that photo
    * measure 59 px, and the smallest clean-sample glyph is the `1` at
-   * sudokuTest3.jpeg r7c5 with 71 px), while sub-floor specks and short bars
+   * sample-3.jpg r7c5 with 71 px), while sub-floor specks and short bars
    * run 1..26 px, so 50 sits below every glyph and above every speck. The
    * floor used to be 60, which deleted those three thin `1`s; lowering it
    * only works together with `minStrokeWidth`, because the line-fragment
@@ -109,9 +109,9 @@ export interface RecognizeParams {
    * a grid-line fragment, not a glyph. Measured at the shipped threshold:
    * every printed glyph - including the thin `1`s - is at least 7 px thick in
    * its narrowest bbox dimension (the thinnest is the 7x18 `1` at
-   * sdk_fail_27-12-2026.jpeg r0c0), while the line-fragment bleed that
+   * sample-6.jpg r0c0), while the line-fragment bleed that
    * survives `lineSpanFrac` / `minFillDensity` is 1-5 px thick (the thickest
-   * is the 5x23 bar at sdk_fail_2.jpeg r1c1, 58 ink px - between the thin
+   * is the 5x23 bar at sample-5.jpg r1c1, 58 ink px - between the thin
    * `1`s, so area alone cannot exclude it). 6 sits in the 5..7 gap with a
    * pixel of margin on each side, and is what lets `minComponentArea` drop to
    * 50 to recover the thin `1`s without admitting the fragments.
@@ -130,9 +130,9 @@ export interface RecognizeParams {
    * calibrated against the *weakest correct digit*, not the strongest wrong
    * one: measured worst real digit on the three clean samples (block 23,
    * C 13) is 0.608-0.677, but a glare-washed print scores far lower while
-   * still being the right digit - sdk_fail_2.jpeg r1c0 `4` measures 0.456
-   * and sdk_fail_1.jpeg r0c1 `1` measures 0.503. The worst measured wrong
-   * component (glare-fused blob, sdk_fail_1.jpeg r4c6) scores 0.346, so 0.40
+   * still being the right digit - sample-5.jpg r1c0 `4` measures 0.456
+   * and sample-4.jpg r0c1 `1` measures 0.503. The worst measured wrong
+   * component (glare-fused blob, sample-4.jpg r4c6) scores 0.346, so 0.40
    * sits below every correct digit and above every wrong one on the
    * acceptance set. (An earlier 0.55 floor was calibrated on the clean
    * samples only and would drop three correct clues on the glare photos.)
@@ -142,9 +142,9 @@ export interface RecognizeParams {
    * Winning score must exceed the best competing digit by this much. A
    * near-tie between two digits means the component's identity is ambiguous
    * even when its best match is decent. Tightest measured lead on a correct
-   * digit at the shipped settings: 0.011 (sudokuTest.jpeg r3c8, `8` over
+   * digit at the shipped settings: 0.011 (sample-1.jpg r3c8, `8` over
    * `6`). The one cell the margin gate rejects across the acceptance set is
-   * the glare-fused blob of sdk_fail_1.jpeg r4c6: `8` at 0.346 over `6` at
+   * the glare-fused blob of sample-4.jpg r4c6: `8` at 0.346 over `6` at
    * 0.344, margin 0.002 - the blob is half of each, and an empty cell the
    * user is told to check beats a wrong readonly clue.
    */
@@ -153,7 +153,7 @@ export interface RecognizeParams {
    * Connectivity for the box component search. 8 is the default: a sparse
    * ink mask can break a thin glyph stroke into 4-connected fragments that
    * the area floor then drops or the largest-fragment rule splits (measured:
-   * sdk_fail_1.jpeg r2c2 `3`, its two bowls split 61/78 px under 4-conn -
+   * sample-4.jpg r2c2 `3`, its two bowls split 61/78 px under 4-conn -
    * the bottom bowl alone was picked and read as `4`; 8-conn rejoins them
    * into one 140 px component that reads `3`). The cost is that grid-line
    * bleed can link through diagonal pixels, but the geometric filter
@@ -303,7 +303,7 @@ function componentCrop(labels: Int32Array, comp: Component, w: number): Uint8Arr
  * This is what the matcher compares: two shapes agree when their ink/background
  * *boundaries* coincide, so stroke weight does not have to match. Binary masks
  * compare ink area, and a fat `6` overlaps a `5`'s regions better than the
- * template `5` does (measured 0.763 vs 0.713 on sudokuTest2.jpeg r3c2).
+ * template `5` does (measured 0.763 vs 0.713 on sample-2.jpg r3c2).
  */
 function signedDistanceField(bytes: Uint8Array, size: number, clip: number): Uint8Array {
   const ink = planeFromBytes(size, size, bytes);

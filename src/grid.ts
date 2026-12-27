@@ -205,7 +205,7 @@ export function detectGrid(pre: Preprocessed, params: GridParams = DEFAULT_GRID_
   //    square structuring element is (k-1)/2 iterations of the 3x3 square.
   //
   //    Fallback: on a busy background (a puzzle printed on a patterned cover,
-  //    sdk_fail_1.jpeg) the default dilation can fuse the grid with nearby
+  //    sample-4.jpg) the default dilation can fuse the grid with nearby
   //    decoration into one component whose rect fails the aspect filter. If no
   //    candidate survives, retry with progressively smaller kernels - less
   //    dilation separates touching shapes, at the cost of leaving genuinely

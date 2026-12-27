@@ -23,7 +23,7 @@ while (typeof cv.getBuildInformation !== 'function') {
   await new Promise((resolve) => setTimeout(resolve, 25));
 }
 
-const SAMPLES = ['sudokuTest.jpg', 'sudokuTest2.jpeg', 'sudokuTest3.jpeg'];
+const SAMPLES = ['sample-1.jpg', 'sample-2.jpg', 'sample-3.jpg'];
 const C = 10;
 const BLOCK = 51;
 const R = (BLOCK - 1) >> 1;
@@ -45,7 +45,7 @@ const mean = (d) => {
 };
 
 for (const name of SAMPLES) {
-  const path = fileURLToPath(new URL('../' + name, import.meta.url));
+  const path = fileURLToPath(new URL('fixtures/' + name, import.meta.url));
   const bytes = new Uint8Array(readFileSync(path));
 
   const js = jsPre(bytes);
