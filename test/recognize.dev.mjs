@@ -72,6 +72,21 @@ const GT = {
     [0, 0, 4, 0, 5, 0, 0, 0, 9],
     [0, 8, 0, 0, 9, 0, 2, 0, 0],
   ],
+  // Curved, shadowed book page (27-12-2026). The thin typewriter `1`s measure
+  // 57-59 ink px (r0c0, r6c4, r8c7) - just under the old 60 area floor - while
+  // the `1` at r3c6 measures 62 and was always read. Ground truth read cell by
+  // cell from source-resolution crops (no row/col/box duplicate).
+  'sdk_fail_27-12-2026.jpeg': [
+    [1, 8, 0, 0, 0, 0, 5, 0, 2],
+    [0, 5, 0, 0, 6, 0, 4, 0, 7],
+    [0, 0, 0, 3, 8, 0, 6, 9, 0],
+    [4, 0, 0, 0, 0, 7, 1, 0, 0],
+    [7, 9, 0, 6, 0, 8, 0, 5, 4],
+    [0, 0, 2, 9, 0, 0, 0, 0, 3],
+    [0, 7, 5, 0, 1, 3, 0, 0, 0],
+    [6, 0, 4, 0, 7, 0, 0, 2, 0],
+    [9, 0, 3, 0, 0, 0, 0, 1, 8],
+  ],
 };
 
 import { readFileSync } from 'node:fs';

@@ -234,8 +234,9 @@ describe('recognizeDigits(sudokuTest3.jpeg)', () => {
 
   it('keeps the thinnest printed strokes (`1` at r7c5, `7` at r1c5)', () => {
     // Measured at the shipped threshold: the `1` at r7c5 is 71 ink px - the
-    // smallest printed glyph on any sample (kept by minComponentArea 60). The
-    // `7` at r1c5 is 91 ink px, its box holding several rejected line fragments.
+    // smallest printed glyph on the three clean samples (the acceptance photo
+    // sdk_fail_27-12-2026.jpeg has thinner `1`s down to 57 px). The `7` at
+    // r1c5 is 91 ink px, its box holding several rejected line fragments.
     const one = res.recognitions[7 * 9 + 5]!;
     expect(one.digit).toBe(1);
     expect(one.componentArea).toBeGreaterThanOrEqual(DEFAULT_RECOGNIZE_PARAMS.minComponentArea);
@@ -404,7 +405,7 @@ describe('recognizeDigits(synthetic 441x441 grid)', () => {
   });
 
   it('rejects sub-threshold specks as noise', () => {
-    // 6x6 stamp = 36 ink px, below the 60 px floor (measured grid-line specks
+    // 6x6 stamp = 36 ink px, below the 50 px floor (measured grid-line specks
     // and short bars are 1-26 px of ink on the three samples).
     const mask = syntheticMask();
     const box = boxOf(1, 1);
@@ -448,17 +449,37 @@ describe('pickDigit (component filter rules)', () => {
 
   it('keeps thin printed glyphs (measured 1s and 7s of sudokuTest3.jpeg)', () => {
     // The book-page glyphs are light: the `1` at r7c5 is 8x21 with 71 ink px
-    // and the `7` at r1c5 is 13x20 with 91 ink px. Both are inset in the box and
-    // span 0.42-0.50 of a box dimension, so the 60 px area floor keeps them (the
-    // floor the newspaper sample allowed, 120, deleted every `1` and `7`).
+    // and the `7` at r1c5 is 13x20 with 91 ink px. Both are inset in the box,
+    // span 0.42-0.50 of a box dimension and are at least 7 px thick, so the
+    // 50 px area floor and the 6 px stroke floor keep them (the 120 px floor
+    // the newspaper sample allowed deleted every `1` and `7`).
     const one = mk(20, 12, 8, 21, 71);
     const seven = mk(17, 13, 13, 20, 91);
     expect(pickDigit([one], P)?.area).toBe(71);
     expect(pickDigit([seven], P)?.area).toBe(91);
   });
 
+  it('keeps a thin `1` glyph with 57-59 ink px (sdk_fail_27-12-2026)', () => {
+    // The three thin `1`s the 60 px floor used to delete: a 7x18 bbox with 59
+    // ink px is above the 50 px area floor and 7 px thick, so minStrokeWidth
+    // (6) keeps it. This is the glyph class the stroke floor was added for.
+    const one = mk(20, 15, 7, 18, 59);
+    expect(pickDigit([one], P)?.area).toBe(59);
+  });
+
+  it('rejects a thin grid-line fragment above the area floor (minStrokeWidth)', () => {
+    // A 23x5 line-fragment bar (measured: sdk_fail_2.jpeg r1c1, sitting between
+    // two genuine `1`s) with 58 ink px - above the 50 px area floor, not
+    // spanning, not edge-touching, density 0.50 - is rejected by minStrokeWidth
+    // (bbox min dimension 5 < 6). Area alone cannot exclude it: it sits right
+    // in the thin `1`s' 57-59 px range, which is exactly why lowering the area
+    // floor needs the stroke floor with it.
+    const bar = mk(10, 10, 23, 5, 58);
+    expect(pickDigit([bar], P)).toBeNull();
+  });
+
   it('rejects noise, spanning line bars, short bars and sparse edge rings', () => {
-    const speck = mk(10, 10, 10, 10, 40); // below the 60 px area floor
+    const speck = mk(10, 10, 10, 10, 40); // below the 50 px area floor
     const longBar = mk(2, 20, 44, 6, 264); // spans a box dimension (44 >= 40.8)
     const shortBar = mk(20, 0, 26, 1, 26); // dense, edge-touching, measured bar
     const ring = mk(0, 0, 42, 42, 320); // density 0.18, spans and border-touching

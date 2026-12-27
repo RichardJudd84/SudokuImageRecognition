@@ -6,12 +6,14 @@
 // separate digits from that bleed (sudokuTest.jpg empty cells bleed 145-420 px,
 // sudokuTest2.jpeg clue cells are as light as 271 px), so selection is
 // geometric: connected components in the raw box, rejecting noise (area <
-// `minComponentArea`), grid line geometry (bbox spanning a box dimension,
-// `lineSpanFrac`: line rings fill the box, bars are 1-2 px x up to 46 long,
-// while a glyph spans 0.42-0.81 of a box dimension), and edge-attached bleed rings (touching a
-// box edge AND filling less than `minFillDensity` of their tight bbox - bleed
-// is a sparse ring/segment, a glyph is a dense shape). The largest survivor is
-// the digit. Verified on all three samples: survivors in exactly the 30 clue
+// `minComponentArea`), thin grid-line fragments (narrowest bbox dimension <
+// `minStrokeWidth`: the line-fragment bars are 1-5 px thick while every glyph -
+// even a thin `1` - is at least 7 px), grid line geometry (bbox spanning a box
+// dimension, `lineSpanFrac`: line rings fill the box, bars are 1-2 px x up to
+// 46 long, while a glyph spans 0.42-0.81 of a box dimension), and edge-attached
+// bleed rings (touching a box edge AND filling less than `minFillDensity` of
+// their tight bbox - bleed is a sparse ring/segment, a glyph is a dense shape).
+// The largest survivor is the digit. Verified on all three samples: survivors in exactly the 30 clue
 // cells of sudokuTest.jpg, the 26 of sudokuTest2.jpeg and the 36 of
 // sudokuTest3.jpeg, none in the empty cells. The `minFillDensity` rule keeps
 // the glyph printed flush against a grid line (sudokuTest2.jpeg r7c8, 56 %
@@ -89,14 +91,32 @@ export interface RecognizeParams {
   minFillDensity: number;
   /**
    * Components with less ink than this are noise. Measured at the shipped
-   * threshold (test/bleed.dev.mjs): the smallest printed glyph is the `1` at
-   * sudokuTest3.jpeg r7c5 with 71 ink px (the thin `1`/`7` glyphs of that book
-   * page measure 71-97 px, so 120 - the value the newspaper sample allowed -
-   * deleted all of them), and sub-floor specks and short bars run 1..26 px.
-   * The floor is a noise gate only: grid-line bleed reaches 359 ink px and is
-   * removed by `lineSpanFrac` / `minFillDensity`, not by area.
+   * threshold: the smallest printed glyph is a thin `1` with 57 ink px
+   * (sdk_fail_27-12-2026.jpeg r6c4; the other two thin `1`s in that photo
+   * measure 59 px, and the smallest clean-sample glyph is the `1` at
+   * sudokuTest3.jpeg r7c5 with 71 px), while sub-floor specks and short bars
+   * run 1..26 px, so 50 sits below every glyph and above every speck. The
+   * floor used to be 60, which deleted those three thin `1`s; lowering it
+   * only works together with `minStrokeWidth`, because the line-fragment
+   * bleed that survives `lineSpanFrac` / `minFillDensity` reaches 59 ink px
+   * and overlaps the glyph range in area. The floor is a noise gate only:
+   * grid-line bleed reaches 359 ink px and is removed by the geometric rules,
+   * not by area.
    */
   minComponentArea: number;
+  /**
+   * A component whose tight bbox is narrower than this in either dimension is
+   * a grid-line fragment, not a glyph. Measured at the shipped threshold:
+   * every printed glyph - including the thin `1`s - is at least 7 px thick in
+   * its narrowest bbox dimension (the thinnest is the 7x18 `1` at
+   * sdk_fail_27-12-2026.jpeg r0c0), while the line-fragment bleed that
+   * survives `lineSpanFrac` / `minFillDensity` is 1-5 px thick (the thickest
+   * is the 5x23 bar at sdk_fail_2.jpeg r1c1, 58 ink px - between the thin
+   * `1`s, so area alone cannot exclude it). 6 sits in the 5..7 gap with a
+   * pixel of margin on each side, and is what lets `minComponentArea` drop to
+   * 50 to recover the thin `1`s without admitting the fragments.
+   */
+  minStrokeWidth: number;
   /** Crop and templates are both normalized to a `normSize` x `normSize` frame. */
   normSize: number;
   /**
@@ -146,7 +166,8 @@ export interface RecognizeParams {
 export const DEFAULT_RECOGNIZE_PARAMS: RecognizeParams = {
   lineSpanFrac: 0.85,
   minFillDensity: 0.28,
-  minComponentArea: 60,
+  minComponentArea: 50,
+  minStrokeWidth: 6,
   normSize: 40,
   sdfClip: 6,
   minScore: 0.4,
@@ -241,17 +262,19 @@ function components(
 }
 
 /**
- * The digit component: largest, not noise (area < `minComponentArea`), not grid
- * line geometry (bbox spanning a box dimension), and not edge bleed (touching a
- * box edge AND filling less than `minFillDensity` of its bbox). The printed
- * glyph is inset in the cell, so it normally touches no edge at all; when it is
- * printed flush against a grid line it touches one edge and is kept only
- * because its ink fill is glyph-like.
+ * The digit component: largest, not noise (area < `minComponentArea`), not a
+ * thin grid-line fragment (narrowest bbox dimension < `minStrokeWidth`), not
+ * grid line geometry (bbox spanning a box dimension), and not edge bleed
+ * (touching a box edge AND filling less than `minFillDensity` of its bbox).
+ * The printed glyph is inset in the cell, so it normally touches no edge at
+ * all; when it is printed flush against a grid line it touches one edge and
+ * is kept only because its ink fill is glyph-like.
  */
 export function pickDigit(comps: Component[], params: RecognizeParams): Component | null {
   let best: Component | null = null;
   for (const p of comps) {
     if (p.area < params.minComponentArea) continue;
+    if (Math.min(p.width, p.height) < params.minStrokeWidth) continue;
     if (p.spans) continue;
     if (p.border && p.density < params.minFillDensity) continue;
     if (!best || p.area > best.area) best = p;

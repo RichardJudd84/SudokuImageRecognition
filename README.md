@@ -203,23 +203,27 @@ try {
    ink is the box content, never `ink AND NOT(lines)` (the dilated line mask is
    a superset of all ink).
 4. **Digit selection** — in each box, 8-connected components are filtered
-   geometrically: components below the 60 px area floor, components spanning at
-   least 85 % of a box dimension (grid-line bars and full-box bleed rings), and
-   components that touch a box edge while filling less than 28 % of their
-   bounding box (sparse bleed rings) are rejected. The largest survivor is the
-   digit; no survivor means the cell is empty. 8-connectivity is the default:
+   geometrically: components below the 50 px area floor, components whose
+   narrowest bbox dimension is under 6 px (thin grid-line fragments - the
+   printed `1`s are at least 7 px thick), components spanning at least 85 % of
+   a box dimension (grid-line bars and full-box bleed rings), and components
+   that touch a box edge while filling less than 28 % of their bounding box
+   (sparse bleed rings) are rejected. The largest survivor is the digit; no
+   survivor means the cell is empty. 8-connectivity is the default:
    a sparse ink mask can break a thin glyph stroke into 4-connected fragments
    that the area floor then drops or the largest-fragment rule splits (measured:
    sdk_fail_1.jpeg r2c2 `3`, its two bowls split 61/78 px under 4-conn and read
    as `4`; 8-conn rejoins them into one component that reads `3`). Measured on
-   the samples (`test/bleed.dev.mjs`): accepted glyphs carry 71-415 ink px and
-   span 0.42-0.81 of a box dimension (the thinnest is a `1` at 8x19 px, 71 px);
-   the area floor is a **noise gate** for sub-floor specks (1-26 px), while the
-   grid-line bleed inside empty boxes reaches 359 px and is killed by the span
-   and density rules (accepted glyphs fill 34-64 % of their bbox, edge-attached
-   bleed that survives the span rule fills 6-31 %). Ink count is *not* used to
-   classify a cell: line bleed inside an empty box overlaps the ink mass of the
-   lightest printed digit.
+   the samples (`test/bleed.dev.mjs`): accepted glyphs carry 57-415 ink px and
+   span 0.42-0.81 of a box dimension (the thinnest are sdk_fail_27-12-2026's
+   printed `1`s, 57-59 px); the area floor (50 px) is a **noise gate** for
+   sub-floor specks (1-26 px), while the grid-line bleed inside empty boxes
+   reaches 359 px and is killed by the span and density rules (accepted glyphs
+   fill 34-64 % of their bbox, edge-attached bleed that survives the span rule
+   fills 6-31 %); solid line-fragment bars reach 58 px of ink but are at most
+   5 px thick (the worst is a 5x23 bar) and die on the stroke floor (6 px).
+   Ink count is *not* used to classify a cell: line bleed inside an empty box
+   overlaps the ink mass of the lightest printed digit.
 5. **Digit matching** — the digit crop is downscaled (area-averaged) to a 40x40
    square frame and turned into a **signed distance field**: inside ink the
    distance to the nearest background, inside background the negative distance
@@ -306,7 +310,7 @@ code and are not part of `npm test`; they print ASCII renders and distributions:
 | `test/preprocess.dev.mjs` | `node test/preprocess.dev.mjs [blurKernel adaptBlockSize adaptC]` — ink count + ASCII render |
 | `test/grid.dev.mjs` | grid candidates, corners, warped square render |
 | `test/cells.dev.mjs` | `node test/cells.dev.mjs [image] [dilateSize lineWindow lineCoverageFrac refineWindow cellInset]` — lattice positions, box sizes, per-cell ink counts, density ASCII |
-| `test/recognize.dev.mjs` | `node test/recognize.dev.mjs [image] [lineSpanFrac minFillDensity minComponentArea normSize minScore minMargin sdfClip]` — per-cell digit/score/margin grid, correct/wrong/missed/spurious vs ground truth (ground truth for all five acceptance photos built in), timing |
+| `test/recognize.dev.mjs` | `node test/recognize.dev.mjs [image] [lineSpanFrac minFillDensity minComponentArea normSize minScore minMargin sdfClip]` — per-cell digit/score/margin grid, correct/wrong/missed/spurious vs ground truth (ground truth for all six acceptance photos built in), timing |
 | `test/templates.dev.mjs` | `node test/templates.dev.mjs [height]` — regenerate embedded templates from `assets/fonts` (needs the `opentype.js` devDependency) |
 | `test/pipeline.dev.mjs` | the whole pure-JS pipeline against the OpenCV oracle **and** the ground truth, for all three samples |
 | `test/parity.dev.mjs` | primitive-by-primitive parity with the oracle: blur, dilate, gray, warp (gray/ink/dilated + rebinarized), 4-connectivity components, convex hull + `minAreaRect` + corners, `resizeArea`, `distanceTransformL2`, `nccNormed` over all 36 templates |
