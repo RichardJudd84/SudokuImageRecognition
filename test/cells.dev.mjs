@@ -29,7 +29,7 @@ const params = rest.length
     }
   : DEFAULT_CELL_PARAMS;
 
-const JPEG = fileURLToPath(new URL('fixtures/' + image, import.meta.url));
+const JPEG = fileURLToPath(new URL('../' + image, import.meta.url));
 const bytes = readFileSync(JPEG);
 const pre = preprocessImage(bytes);
 const grid = detectGrid(pre);
@@ -90,8 +90,5 @@ if (res) {
   }
 }
 
-grid.square.delete();
-grid.squareInk.delete();
-grid.linesWarped.delete();
-pre.gray.delete();
-pre.ink.delete();
+// Planes are plain { width, height, data } objects in the pure-JS pipeline -
+// nothing to free (the OpenCV-era cv.Mat.delete() calls were removed with it).
